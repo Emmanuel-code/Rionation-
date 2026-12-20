@@ -51,8 +51,8 @@ import type {
 } from '../game/types';
 import { SKINS, WEAPON_SKINS, getWeaponSkin } from '../game/weapons';
 
-const KEYART_SRC = '/src/assets/images/operation_iron_horizon_keyart_1797790262796.jpg';
-const HANDLER_SRC = '/src/assets/images/cmdr_mira_hayes_portrait_1797790262109.jpg';
+import KEYART_SRC from '../assets/images/operation_iron_horizon_keyart_1797790262796.jpg';
+import HANDLER_SRC from '../assets/images/cmdr_mira_hayes_portrait_1797790262109.jpg';
 
 function WeaponFinishPreview({ weaponSkin, compact = false }: { weaponSkin: WeaponSkinDef; compact?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1484,7 +1484,7 @@ export function StoreModal({
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="text-xs font-bold tracking-[0.2em] text-amber-300 uppercase">
-              RevenueCat Store &amp; Billing
+              Store Preview · Coming Soon
             </div>
             <h2 className="font-display text-xl text-white">Armory Store &amp; VIP Pass</h2>
           </div>
@@ -1515,7 +1515,7 @@ export function StoreModal({
 
         {loading ? (
           <div className="py-12 text-center text-sm text-slate-400 font-mono-num animate-pulse">
-            Connecting to RevenueCat Billing Gateway...
+            Loading store preview...
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1547,7 +1547,7 @@ export function StoreModal({
                     pkg.popular ? 'game-btn-gold' : 'game-btn-secondary'
                   }`}
                 >
-                  <Zap className="w-3.5 h-3.5" /> Purchase Package
+                  <Zap className="w-3.5 h-3.5" /> Coming Soon
                 </button>
               </div>
             ))}
@@ -1560,7 +1560,7 @@ export function StoreModal({
             onClick={handleRestore}
             className="text-xs font-bold text-slate-400 hover:text-white underline"
           >
-            Restore Purchases
+            Restore (Coming Soon)
           </button>
           <div className="text-[11px] text-slate-500 font-mono-num">
             Credits Balance: <span className="text-amber-300 font-bold">{save.coins} CR</span>
@@ -1631,7 +1631,7 @@ export function AboutCreatorsModal({ onClose }: { onClose: () => void }) {
               RIONATION: Trigger Frontier combines tactical cover mechanics, precision mobile touch controls inspired by elite tactical shooters, and high-performance HTML5 canvas rendering.
             </p>
             <p className="text-[11px] text-slate-400 pt-1">
-              © 2026 RIONATION Studios. All rights reserved. Powered by RevenueCat Billing &amp; AI Studio.
+              © 2026 RIONATION Studios. All rights reserved. Store preview only — no real purchases yet.
             </p>
           </div>
         </div>

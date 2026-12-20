@@ -6,7 +6,7 @@ import type { SaveData } from '../game/types';
 import { TOTAL_LEVELS } from '../game/levels';
 import { SKINS, getWeaponSkin } from '../game/weapons';
 
-const TITLE_KEYART_SRC = '/src/assets/images/operation_iron_horizon_keyart_1797790262796.jpg';
+import TITLE_KEYART_SRC from '../assets/images/operation_iron_horizon_keyart_1797790262796.jpg';
 
 interface TitleScreenProps {
   save: SaveData;
@@ -67,7 +67,7 @@ export function TitleScreen({
   }).length;
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col items-center justify-between safe-hud px-4 sm:px-6 py-3 sm:py-6 pointer-events-none overflow-y-auto">
+    <div className="title-screen fixed inset-0 z-20 flex flex-col items-center justify-between safe-hud px-4 sm:px-6 py-3 sm:py-6 pointer-events-none overflow-y-auto">
       {/* Atmospheric blended key-art vignette layer over the live frontier canvas */}
       {keyArtOk && (
         <img
@@ -184,7 +184,7 @@ export function TitleScreen({
         </p>
 
         {/* Unboxed Operator Loadout Strip */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] sm:text-xs font-medium text-slate-300/95 font-mono-num drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+        <div className="title-loadout mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] sm:text-xs font-medium text-slate-300/95 font-mono-num drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
           <span className="inline-flex items-center gap-1.5">
             <span
               className="inline-block w-3 h-1.5 rounded-[1px] border border-white/30"
@@ -302,7 +302,7 @@ export function TitleScreen({
       </div>
 
       {/* Quiet bottom control guidance */}
-      <div className="relative z-10 px-4 py-1.5 text-slate-300/90 text-[11px] sm:text-xs font-medium tracking-wide text-center shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+      <div className="title-guidance relative z-10 px-4 py-1.5 text-slate-300/90 text-[11px] sm:text-xs font-medium tracking-wide text-center shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
         {isTouch
           ? 'D-Pad + Roll · Lock Target · Tap Enemy or Drag to Aim · Fire / Jump · Active Reload · Recon'
           : 'A/D Move · Space Jump · Shift Roll · Mouse or W/S Aim · Tab Lock · S Cover · R Active Reload · Z Recon · C Focus'}

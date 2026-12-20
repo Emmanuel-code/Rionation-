@@ -222,3 +222,21 @@
     transition: none !important;
   }
 }
+
+/* Phone landscape: keep the fight readable. Secondary abilities stay on
+   keyboard/large screens; thumbs get move, duck, reload, weapon, roll,
+   frag, fire, jump only. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .utility-row > button:nth-child(2),
+  .utility-row > button:nth-child(4),
+  .utility-row > button:nth-child(6),
+  .utility-row > button:nth-child(7),
+  .utility-row > button:nth-child(9),
+  .utility-row > button:nth-child(10),
+  .utility-row > button:nth-child(11) { display: none !important; }
+  .title-screen { padding-top: 0.35rem; padding-bottom: 0.35rem; }
+  .title-screen svg { max-height: 19dvh; }
+  .title-loadout, .title-guidance { display: none !important; }
+  .title-screen button { min-height: 40px !important; }
+}
+@media (max-height:500px) and (orientation:landscape){.mission-banner{max-width:430px}.mission-banner button{padding:.45rem .6rem}.mission-banner img{width:2rem;height:2rem}}

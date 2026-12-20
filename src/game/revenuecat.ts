@@ -44,49 +44,25 @@ export const RC_OFFERINGS: RCOfferingItem[] = [
 ];
 
 export async function fetchRevenueCatOfferings(): Promise<RCOfferingItem[]> {
-  // Simulates RevenueCat Purchases SDK API fetch
+  // Preview catalogue only; no payment provider connected yet.
   await new Promise((r) => setTimeout(r, 220));
   return RC_OFFERINGS;
 }
 
 export async function purchaseRevenueCatPackage(
   packageId: string,
-  currentSave: import('./types').SaveData,
-  updateSave: (next: import('./types').SaveData) => void
+  _currentSave: import('./types').SaveData,
+  _updateSave: (next: import('./types').SaveData) => void
 ): Promise<{ success: boolean; message: string }> {
-  // Simulates RevenueCat purchase flow
-  await new Promise((r) => setTimeout(r, 350));
-  const item = RC_OFFERINGS.find((o) => o.id === packageId);
-  if (!item) return { success: false, message: 'Package not found.' };
-
-  const next = { ...currentSave };
-  if (item.coins) {
-    next.coins = (next.coins || 0) + item.coins;
-  }
-  if (item.isVip) {
-    next.isVip = true;
-    next.vipExpiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000; // 30 days
-  }
-  if (item.skinId && next.skins) {
-    next.skins[item.skinId] = true;
-    next.skin = item.skinId;
-  }
-  updateSave(next);
-  return {
-    success: true,
-    message: `Successfully purchased ${item.title}! Entitlements synced via RevenueCat.`,
-  };
+  // Store is a preview only. No payment provider is connected, so never
+  // grant VIP, credits, or skins here. Wire a real provider before enabling.
+  void packageId;
+  return { success: false, message: 'Store coming soon — no purchase was made and nothing was charged.' };
 }
 
 export async function restoreRevenueCatPurchases(
-  currentSave: import('./types').SaveData,
-  updateSave: (next: import('./types').SaveData) => void
+  _currentSave: import('./types').SaveData,
+  _updateSave: (next: import('./types').SaveData) => void
 ): Promise<{ success: boolean; message: string }> {
-  await new Promise((r) => setTimeout(r, 400));
-  // Checks entitlements
-  const hasVip = currentSave.isVip || (currentSave.vipExpiresAt && currentSave.vipExpiresAt > Date.now());
-  if (hasVip) {
-    return { success: true, message: 'RevenueCat entitlements restored successfully.' };
-  }
-  return { success: false, message: 'No active subscription or purchases found to restore.' };
+  return { success: false, message: 'Restore coming soon — purchases are not live yet.' };
 }

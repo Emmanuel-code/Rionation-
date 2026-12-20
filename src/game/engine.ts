@@ -1434,7 +1434,7 @@ export class GameEngine {
     this.manualLockKey = null;
     this.touchAimT = 0;
     this.canvasAimTouchId = null;
-    this.missionBannerT = this.level.isCustom || this.level.isSurvival ? 0 : 6.2;
+    this.missionBannerT = this.level.isCustom || this.level.isSurvival ? 0 : 3.2;
     this.survivalWave = 1;
     this.survivalWaveTotal = 0;
     this.survivalQueue = [];

@@ -17,7 +17,7 @@ import {
 import type { FieldPerkId, HudSnapshot, WeaponId } from '../game/types';
 import { WEAPON_ORDER, WEAPONS } from '../game/weapons';
 
-const HANDLER_PORTRAIT_SRC = '/src/assets/images/cmdr_mira_hayes_portrait_1797790262109.jpg';
+import HANDLER_PORTRAIT_SRC from '../assets/images/cmdr_mira_hayes_portrait_1797790262109.jpg';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -601,7 +601,7 @@ export function GameHud({
 
       {/* Tactical Radio Comms Briefing Banner (tappable to dismiss) */}
       {hud.missionStory && hud.mode === 'PLAYING' && !hud.bossIntro && (
-        <div className="self-center w-full max-w-lg px-2 mt-1 pointer-events-auto">
+        <div className="mission-banner self-center w-full max-w-lg px-2 mt-1 pointer-events-auto">
           <button
             type="button"
             onClick={onDismissStory}
@@ -762,7 +762,7 @@ export function GameHud({
 
           {/* RIGHT THUMB: Tactical Utility Buttons (RELOAD / ZOOM / GUN / LOCK / SLOW) + FIRE & JUMP */}
           <div className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2">
-            <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap justify-end">
+            <div className="utility-row flex items-center gap-1 sm:gap-1.5 flex-wrap justify-end">
               <button
                 type="button"
                 onPointerDown={(e) => {
