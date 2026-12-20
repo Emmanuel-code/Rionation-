@@ -39,6 +39,7 @@ export interface RenderPlayerState {
   dashing: boolean;
   landSquash: number;
   hurtPose: number;
+  weaponSwapT?: number;
   skid: number;
   aimAngle: number;
   recoil: number;
@@ -3522,8 +3523,9 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, elapsed: number) {
     ctx.rotate(-0.14 * flinch);
   }
 
-  const stride = Math.sin(elapsed * (e.type === 'sprinter' ? 17 : 8.5) + e.phase);
-  const bob = e.type === 'flyer' ? Math.sin(elapsed * 9 + e.phase) * 3 : Math.abs(stride) * 2.2;
+  const moveAmt = e.type === 'flyer' ? 1 : Math.min(1, Math.abs(e.vx) / 90);
+  const stride = Math.sin(elapsed * (e.type === 'sprinter' ? 17 : 8.5) + e.phase) * moveAmt;
+  const bob = e.type === 'flyer' ? Math.sin(elapsed * 9 + e.phase) * 3 : Math.abs(stride) * 2.2 + (moveAmt < 0.1 ? Math.sin(elapsed * 2.6 + e.phase) * 0.7 : 0);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -4341,6 +4343,15 @@ function drawPlayer(
 
   ctx.translate(cx, cy);
 
+  // Hero readability rim in dark rain + hurt flash ring
+  ctx.save();
+  ctx.strokeStyle = p.hurtPose > 0 ? 'rgba(248,113,113,0.9)' : 'rgba(125,211,252,0.34)';
+  ctx.lineWidth = p.hurtPose > 0 ? 3 : 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 23, 30, 0, Math.PI * 0.15, Math.PI * 1.55);
+  ctx.stroke();
+  ctx.restore();
+
   // Soft radial contact shadow
   if (p.grounded) {
     const sg = ctx.createRadialGradient(0, 26, 2, 0, 26, 24);
@@ -4458,6 +4469,7 @@ function drawPlayer(
     ctx.scale(p.face * (2 - stretch), stretch);
   }
   if (p.dashing && !evading && !p.diving) ctx.rotate(0.24);
+  if (p.hurtPose > 0 && !isFlipping && !p.diving) ctx.rotate(-0.16 * Math.min(1, p.hurtPose / 0.4));
   if (p.wallSliding && !isFlipping && !p.diving) ctx.rotate(-0.18);
   if (crouchAmt > 0.02 && !isFlipping && !p.diving) ctx.rotate(0.08 * crouchAmt);
   if (p.kicking && !isFlipping && !p.diving) {
@@ -4773,7 +4785,7 @@ function drawPlayer(
   };
 
   if (isFlipping) {
-    drawGunArm(3, -3 - bob, -0.15, false);
+    drawGunArm(3, -3 - bob, -0.15 + (p.reloading ? Math.sin((p.reloadPct ?? 0) * Math.PI) * 0.55 : 0), false);
   }
 
   ctx.restore(); // end crouchDrop
@@ -4782,7 +4794,7 @@ function drawPlayer(
   if (!isFlipping) {
     const gunPivotX = p.face * 3;
     const gunPivotY = (p.crouching ? 5.5 : -3) - bob * 0.85;
-    drawGunArm(gunPivotX, gunPivotY, p.aimAngle, showLaser);
+    drawGunArm(gunPivotX, gunPivotY, p.aimAngle + (p.reloading ? Math.sin((p.reloadPct ?? 0) * Math.PI) * 0.55 : 0) + ((p.weaponSwapT || 0) > 0 ? Math.sin((1 - (p.weaponSwapT || 0) / 0.18) * Math.PI) * 0.7 : 0), showLaser);
   }
 
   ctx.restore();

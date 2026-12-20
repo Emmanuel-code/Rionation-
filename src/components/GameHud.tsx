@@ -93,7 +93,7 @@ export function GameHud({
   const bindHold = (key: 'left' | 'right' | 'up' | 'down' | 'shoot' | 'focus') => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* synthetic/expired pointer */ }
       setDirButton(key, true);
     },
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -101,6 +101,8 @@ export function GameHud({
       setDirButton(key, false);
     },
     onPointerCancel: () => setDirButton(key, false),
+    onLostPointerCapture: () => setDirButton(key, false),
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
 
   const renderCenterObjective = (compact: boolean) => (
@@ -246,7 +248,7 @@ export function GameHud({
                 title="Overdrive Surge"
               >
                 <span className="text-[8px] sm:text-[9px] font-bold tracking-wider text-amber-400">
-                  OD
+                  SURGE
                 </span>
                 <div className="w-7 sm:w-10 h-1.5 rounded-sm bg-black/60 border border-white/15 overflow-hidden">
                   <div
@@ -273,7 +275,7 @@ export function GameHud({
                       : 'text-slate-400'
                   }`}
                 >
-                  EV
+                  ROLL
                 </span>
                 <div className="w-7 sm:w-9 h-1.5 rounded-sm bg-black/60 border border-white/15 overflow-hidden">
                   <div
@@ -306,7 +308,7 @@ export function GameHud({
                         : 'text-slate-400'
                   }`}
                 >
-                  {hud.droneT > 0 ? `DR ${Math.ceil(hud.droneT)}s` : hud.droneCharge >= 100 ? 'DR [G]' : 'DR'}
+                  {hud.droneT > 0 ? `DRONE ${Math.ceil(hud.droneT)}s` : hud.droneCharge >= 100 ? 'DRONE' : 'DRONE'}
                 </span>
                 {hud.droneT <= 0 && (
                   <div className="w-7 sm:w-9 h-1.5 rounded-sm bg-black/60 border border-white/15 overflow-hidden">
@@ -361,7 +363,7 @@ export function GameHud({
                       ? `RIC ${hud.specialAmmoCounts?.ricochet ?? 0}`
                       : hud.specialAmmo === 'explosive'
                         ? `EXP ${hud.specialAmmoCounts?.explosive ?? 0}`
-                        : 'STD [X]'}
+                        : isTouch ? 'AMMO' : 'STD [X]'}
                 </button>
                 <button
                   type="button"
@@ -369,7 +371,7 @@ export function GameHud({
                   title="Switch Gadget (Y) · Throw (B)"
                   className="pointer-events-auto px-1.5 py-0.2 rounded text-[8px] font-extrabold tracking-wider border border-orange-400/50 bg-orange-950/60 text-orange-200 whitespace-nowrap font-mono-num"
                 >
-                  {(hud.gadgetType || 'frag').toUpperCase()} {hud.gadgetCounts?.[hud.gadgetType || 'frag'] ?? 0} [B]
+                  {(hud.gadgetType || 'frag').toUpperCase()} {hud.gadgetCounts?.[hud.gadgetType || 'frag'] ?? 0}{isTouch ? '' : ' [B]'}
                 </button>
                 {hud.inSmoke && (
                   <span className="px-1 py-0.2 rounded text-[8px] font-extrabold tracking-wider bg-slate-300 text-slate-950">
@@ -403,7 +405,7 @@ export function GameHud({
             </div>
 
             {/* Weapon Slots — scrollable on narrow phones */}
-            <div className="flex items-center gap-1 pointer-events-auto overflow-x-auto no-scrollbar max-w-[54vw] sm:max-w-none">
+            <div className="weapon-slots flex items-center gap-1 pointer-events-auto overflow-x-auto no-scrollbar max-w-[54vw] sm:max-w-none">
               {WEAPON_ORDER.map((wId) => {
                 const def = WEAPONS[wId];
                 const usable = wId === 'pistol' || hud.ammo[wId] > 0;
@@ -698,7 +700,7 @@ export function GameHud({
       {showMobilePad && (
         <div className="flex items-end justify-between w-full gap-1.5 sm:gap-2 pb-1">
           {/* LEFT THUMB: Pure Crisp Directional Tactile D-Pad Buttons */}
-          <div className="pointer-events-auto grid grid-cols-3 gap-1 sm:gap-1.5 w-[138px] sm:w-[156px] shrink-0">
+          <div className="pointer-events-auto grid grid-cols-3 gap-1 sm:gap-1.5 w-[150px] sm:w-[162px] shrink-0">
             <div />
             <button
               type="button"
@@ -770,7 +772,7 @@ export function GameHud({
                   onTouchReload();
                 }}
                 aria-label="Reload Magazine"
-                className={`touch-zone relative overflow-hidden w-11 h-11 sm:w-12 sm:h-12 rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center leading-tight active:scale-95 shadow-[0_4px_12px_rgba(0,0,0,0.45)] ${
+                className={`touch-zone relative overflow-hidden w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center leading-tight active:scale-95 shadow-[0_4px_12px_rgba(0,0,0,0.45)] ${
                   hud.reloading
                     ? 'bg-amber-900/75 text-amber-200 border-amber-300'
                     : lowMag
@@ -784,10 +786,9 @@ export function GameHud({
                     style={{ height: `${Math.round(hud.reloadPct * 100)}%` }}
                   />
                 )}
-                <RotateCw className={`w-3.5 h-3.5 mb-0.5 ${hud.reloading ? 'animate-spin' : ''}`} />
-                <span className="text-[7px] font-bold tracking-wider">
-                  {hud.mag}/{hud.magMax}
-                </span>
+                <RotateCw className={`w-4 h-4 mb-0.5 ${hud.reloading ? 'animate-spin' : ''}`} />
+                <span className="text-[8px] font-extrabold tracking-wider">RELOAD</span>
+                <span className="text-[8px] font-bold font-mono-num">{hud.mag}/{hud.magMax}</span>
               </button>
 
               <button
@@ -797,7 +798,7 @@ export function GameHud({
                   onTouchToggleZoom();
                 }}
                 aria-label="Toggle Recon Zoom"
-                className={`touch-zone w-11 h-11 sm:w-12 sm:h-12 rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center leading-tight active:scale-95 shadow-[0_4px_12px_rgba(0,0,0,0.45)] ${
+                className={`utility-secondary touch-zone w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center leading-tight active:scale-95 shadow-[0_4px_12px_rgba(0,0,0,0.45)] ${
                   hud.zoomOut
                     ? 'bg-cyan-500/85 text-slate-950 border-cyan-200'
                     : 'bg-black/60 text-slate-100 border-white/25'
@@ -814,8 +815,9 @@ export function GameHud({
                   onCycleWeapon();
                 }}
                 aria-label="Switch weapon"
-                className="touch-zone w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-black/60 backdrop-blur-sm border border-white/25 text-slate-100 flex flex-col items-center justify-center leading-tight active:scale-95 active:border-amber-400 shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
+                className="touch-zone w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-xl bg-black/60 backdrop-blur-sm border border-white/25 text-slate-100 flex flex-col items-center justify-center leading-tight active:scale-95 active:border-amber-400 shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
               >
+                <span className="text-[8px] font-extrabold tracking-wide">GUN ⇄</span>
                 <span className="text-[8px] font-bold tracking-wide">{activeDef.shortName.slice(0, 4).toUpperCase()}</span>
                 <span className="text-[8px] font-mono-num text-amber-300">
                   {ammoVal < 0 ? '∞' : ammoVal}
@@ -829,7 +831,7 @@ export function GameHud({
                   onLockTarget();
                 }}
                 aria-label="Cycle Target Lock"
-                className={`touch-zone w-11 h-11 sm:w-12 sm:h-12 rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center leading-tight active:scale-95 shadow-[0_4px_12px_rgba(0,0,0,0.45)] ${
+                className={`utility-secondary touch-zone w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center leading-tight active:scale-95 shadow-[0_4px_12px_rgba(0,0,0,0.45)] ${
                   hud.lockedTargetName
                     ? 'bg-amber-500/85 text-slate-950 border-amber-200'
                     : 'bg-black/60 text-slate-100 border-white/25'
@@ -848,7 +850,7 @@ export function GameHud({
                   onTouchEvade();
                 }}
                 aria-label="Combat Evade Roll"
-                className={`touch-zone relative overflow-hidden w-11 h-11 sm:w-12 sm:h-12 rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] active:scale-95 ${
+                className={`touch-zone relative overflow-hidden w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] active:scale-95 ${
                   hud.evading
                     ? 'bg-cyan-400 text-slate-950 border-cyan-100'
                     : hud.evadeReadyPct >= 100
@@ -871,7 +873,7 @@ export function GameHud({
                   onTouchDrone();
                 }}
                 aria-label="Deploy Companion Drone"
-                className={`touch-zone relative overflow-hidden w-11 h-11 sm:w-12 sm:h-12 rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] active:scale-95 ${
+                className={`utility-secondary touch-zone relative overflow-hidden w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] active:scale-95 ${
                   hud.droneT > 0
                     ? hud.droneRepairing
                       ? 'bg-emerald-500/85 text-slate-950 border-emerald-200'
@@ -900,7 +902,7 @@ export function GameHud({
                   onTouchKick();
                 }}
                 aria-label="Melee Kick and Parry"
-                className={`touch-zone relative overflow-hidden w-11 h-11 sm:w-12 sm:h-12 rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] active:scale-95 ${
+                className={`utility-secondary touch-zone relative overflow-hidden w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] active:scale-95 ${
                   hud.kicking
                     ? 'bg-amber-400 text-slate-950 border-amber-100'
                     : (hud.kickReadyPct ?? 100) >= 100
@@ -919,7 +921,7 @@ export function GameHud({
                   onThrowGadget();
                 }}
                 aria-label="Throw Tactical Gadget"
-                className="touch-zone relative overflow-hidden w-11 h-11 sm:w-12 sm:h-12 rounded-xl border backdrop-blur-sm bg-orange-950/75 text-orange-200 border-orange-400/55 flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] active:scale-95"
+                className="touch-zone relative overflow-hidden w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-xl border backdrop-blur-sm bg-orange-950/75 text-orange-200 border-orange-400/55 flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] active:scale-95"
               >
                 <span className="font-display text-[8px]">{(hud.gadgetType || 'frag').toUpperCase()}</span>
                 <span className="font-mono-num text-[7px] opacity-90">{hud.gadgetCounts?.[hud.gadgetType || 'frag'] ?? 0}</span>
@@ -932,7 +934,7 @@ export function GameHud({
                   onToggleGrapple();
                 }}
                 aria-label="Grapple Hook"
-                className={`touch-zone relative overflow-hidden w-11 h-11 sm:w-12 sm:h-12 rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] active:scale-95 ${
+                className={`utility-secondary touch-zone relative overflow-hidden w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] active:scale-95 ${
                   hud.grappling
                     ? 'bg-sky-400 text-slate-950 border-sky-100'
                     : (hud.grappleReadyPct ?? 100) >= 100
@@ -962,7 +964,7 @@ export function GameHud({
                 type="button"
                 {...bindHold('focus')}
                 aria-label="Hold Focus slow motion"
-                className={`touch-zone w-11 h-11 sm:w-12 sm:h-12 rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-transform ${
+                className={`utility-secondary touch-zone w-12 h-12 sm:w-[52px] sm:h-[52px] rounded-xl border backdrop-blur-sm flex flex-col items-center justify-center text-[8px] font-bold tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.45)] transition-transform ${
                   held.focus || hud.focusActive
                     ? 'bg-sky-500/85 text-slate-950 border-sky-200 scale-95'
                     : 'bg-sky-950/65 text-sky-200 border-sky-400/45'
@@ -978,7 +980,7 @@ export function GameHud({
                 type="button"
                 {...bindHold('shoot')}
                 aria-label="Fire Weapon"
-                className={`touch-zone w-[72px] h-[72px] sm:w-[78px] sm:h-[78px] rounded-2xl border backdrop-blur-sm flex flex-col items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.5)] transition-transform ${
+                className={`touch-zone w-[80px] h-[80px] sm:w-[84px] sm:h-[84px] rounded-2xl border backdrop-blur-sm flex flex-col items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.5)] transition-transform ${
                   held.shoot
                     ? 'scale-95 translate-y-0.5 bg-amber-500 text-slate-950 border-amber-200'
                     : 'bg-amber-600/85 text-white border-amber-300/60'
@@ -992,7 +994,7 @@ export function GameHud({
                 type="button"
                 onPointerDown={(e) => {
                   e.preventDefault();
-                  e.currentTarget.setPointerCapture(e.pointerId);
+                  try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* synthetic/expired pointer */ }
                   setJumpHeld(true);
                   onTouchJumpDown();
                 }}
@@ -1004,8 +1006,13 @@ export function GameHud({
                   setJumpHeld(false);
                   onTouchJumpUp();
                 }}
+                onLostPointerCapture={() => {
+                  setJumpHeld(false);
+                  onTouchJumpUp();
+                }}
+                onContextMenu={(e) => e.preventDefault()}
                 aria-label={held.down ? 'Drop through ledge' : 'Jump'}
-                className={`touch-zone w-[72px] h-[72px] sm:w-[78px] sm:h-[78px] rounded-2xl border backdrop-blur-sm text-white flex flex-col items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.5)] transition-transform ${
+                className={`touch-zone w-[80px] h-[80px] sm:w-[84px] sm:h-[84px] rounded-2xl border backdrop-blur-sm text-white flex flex-col items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.5)] transition-transform ${
                   jumpHeld
                     ? 'scale-95 translate-y-0.5 bg-red-800/90 border-red-300'
                     : 'bg-red-700/85 border-red-300/50'

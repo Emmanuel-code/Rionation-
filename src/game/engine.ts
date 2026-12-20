@@ -276,6 +276,9 @@ export class GameEngine {
   private lastTouchTs = 0;
   private rightMouseDown = false;
   private jumpBuffer = 0;
+  private evadeBuffer = 0;
+  private reloadBuffer = 0;
+  private weaponSwapT = 0;
   private jumpHeld = false;
   private mouseDown = false;
   private usingMouseAim = false;
@@ -455,6 +458,9 @@ export class GameEngine {
         this.player.activeReloadFailed = false;
       }
       this.player.activeWeapon = id;
+      this.weaponSwapT = 0.18;
+      audio.reload();
+      navigator.vibrate?.(8);
       this.emitHud(true);
     }
   }
@@ -471,12 +477,16 @@ export class GameEngine {
       this.player.activeReloadFailed = false;
     }
     this.player.activeWeapon = next;
+    this.weaponSwapT = 0.18;
+    audio.reload();
+    navigator.vibrate?.(8);
     this.emitHud(true);
   }
 
   startReload() {
     if (this.mode !== 'PLAYING' || this.player.dead) return;
     const p = this.player;
+    if (p.evadeT > 0) { this.reloadBuffer = 0.22; return; }
     const w = p.activeWeapon;
     const stats = getScaledWeaponStats(w, this.getCombatBonuses());
     if (p.reloadT > 0) {
@@ -551,7 +561,10 @@ export class GameEngine {
   startEvade() {
     if (this.mode !== 'PLAYING' || this.player.dead) return;
     const p = this.player;
-    if (p.evadeT > 0 || p.evadeCd > 0) return;
+    if (p.evadeT > 0 || p.evadeCd > 0) {
+      if (p.evadeCd <= 0.16) this.evadeBuffer = 0.16;
+      return;
+    }
     const inputDir =
       (this.keys.right || this.touch.right ? 1 : 0) -
       (this.keys.left || this.touch.left ? 1 : 0);
@@ -572,6 +585,7 @@ export class GameEngine {
       this.spawnFloat(p.x + 16, p.y - 18, 'BULLET DIVE!', '#38bdf8', 1.0);
     }
     audio.evadeRoll();
+    navigator.vibrate?.(12);
     this.spawnBurst(p.x + 16, p.y + p.h - 4, '#cbd5e1', 7, 'circle', 135);
     this.emitHud(true);
   }
@@ -1597,7 +1611,7 @@ export class GameEngine {
   private resize = () => {
     this.width = window.visualViewport?.width || window.innerWidth;
     this.height = window.visualViewport?.height || window.innerHeight;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, window.innerHeight <= 500 ? 1.6 : 2);
     this.canvas.width = Math.round(this.width * this.dpr);
     this.canvas.height = Math.round(this.height * this.dpr);
     this.canvas.style.width = `${this.width}px`;
@@ -3325,6 +3339,7 @@ export class GameEngine {
     this.hitsTaken++;
     p.invuln = 1.3 + bonuses.invulnBonus;
     p.hurtPose = 0.4;
+    navigator.vibrate?.([18, 30, 18]);
     this.damageFlashT = 0.25;
     this.combo = 0;
     this.comboT = 0;
@@ -3686,6 +3701,15 @@ export class GameEngine {
     p.coverCueCd = Math.max(0, p.coverCueCd - dt);
     p.activeReloadBuffT = Math.max(0, p.activeReloadBuffT - dt);
     p.evadeCd = Math.max(0, p.evadeCd - dt);
+    this.weaponSwapT = Math.max(0, this.weaponSwapT - dt);
+    if (this.evadeBuffer > 0) {
+      this.evadeBuffer -= dt;
+      if (p.evadeCd <= 0 && p.evadeT <= 0) { this.evadeBuffer = 0; this.startEvade(); }
+    }
+    if (this.reloadBuffer > 0) {
+      this.reloadBuffer -= dt;
+      if (p.evadeT <= 0) { this.reloadBuffer = 0; this.startReload(); }
+    }
     this.kickT = Math.max(0, this.kickT - dt);
     this.kickCd = Math.max(0, this.kickCd - dt);
     if (p.grounded) this.diveT = 0;
@@ -4829,7 +4853,8 @@ export class GameEngine {
       this.camZoom += (kcZoom - this.camZoom) * Math.min(1, dt * 14);
     } else {
       this.cam += (targetCam - this.cam) * Math.min(1, dt * 6);
-      const targetZoom = this.zoomOut ? 0.66 : p.airTimeT > 0 ? 1.045 : L.bossLevel && L.boss?.alive ? 1.03 : 1;
+      const phoneZoom = this.height <= 500 ? 1.08 : 1;
+      const targetZoom = this.zoomOut ? 0.72 : p.airTimeT > 0 ? phoneZoom + 0.045 : L.bossLevel && L.boss?.alive ? phoneZoom + 0.02 : phoneZoom;
       this.camZoom += (targetZoom - this.camZoom) * Math.min(1, dt * 4.2);
     }
 
@@ -6573,6 +6598,7 @@ export class GameEngine {
         activeReloadBuffT: this.player.activeReloadBuffT,
         landSquash: this.player.landSquash,
         hurtPose: this.player.hurtPose,
+        weaponSwapT: this.weaponSwapT,
         skid: this.player.skid,
         aimAngle: this.player.aimAngle,
         recoil: this.player.recoil,

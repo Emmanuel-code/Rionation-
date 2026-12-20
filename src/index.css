@@ -227,13 +227,9 @@
    keyboard/large screens; thumbs get move, duck, reload, weapon, roll,
    frag, fire, jump only. */
 @media (max-height: 500px) and (orientation: landscape) {
-  .utility-row > button:nth-child(2),
-  .utility-row > button:nth-child(4),
-  .utility-row > button:nth-child(6),
-  .utility-row > button:nth-child(7),
-  .utility-row > button:nth-child(9),
-  .utility-row > button:nth-child(10),
-  .utility-row > button:nth-child(11) { display: none !important; }
+  .utility-secondary, .weapon-slots { display: none !important; }
+  .hub-actions:not(.hub-more-open) .hub-extra { display: none !important; }
+  .hub-actions.hub-more-open { max-width: 760px; }
   .title-screen { padding-top: 0.35rem; padding-bottom: 0.35rem; }
   .title-screen svg { max-height: 19dvh; }
   .title-loadout, .title-guidance { display: none !important; }
