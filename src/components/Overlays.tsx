@@ -1438,3 +1438,212 @@ export function StoryModal({ save, onSelectCampaign, onClose }: StoryModalProps)
   );
 }
 
+
+export function StoreModal({
+  save,
+  onUpdateSave,
+  onClose,
+}: {
+  save: SaveData;
+  onUpdateSave: (next: SaveData) => void;
+  onClose: () => void;
+}) {
+  const [offerings, setOfferings] = useState<import('../game/revenuecat').RCOfferingItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    import('../game/revenuecat').then(async (rc) => {
+      const items = await rc.fetchRevenueCatOfferings();
+      setOfferings(items);
+      setLoading(false);
+    });
+  }, []);
+
+  const handleBuy = async (pkgId: string) => {
+    setLoading(true);
+    const rc = await import('../game/revenuecat');
+    const res = await rc.purchaseRevenueCatPackage(pkgId, save, onUpdateSave);
+    setToast(res.message);
+    setLoading(false);
+  };
+
+  const handleRestore = async () => {
+    setLoading(true);
+    const rc = await import('../game/revenuecat');
+    const res = await rc.restoreRevenueCatPurchases(save, onUpdateSave);
+    setToast(res.message);
+    setLoading(false);
+  };
+
+  const isVipActive = save.isVip || (save.vipExpiresAt && save.vipExpiresAt > Date.now());
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md pointer-events-auto overflow-y-auto">
+      <div className="game-panel rounded-2xl max-w-xl w-full p-6 space-y-5 text-left border border-amber-400/35 relative">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-bold tracking-[0.2em] text-amber-300 uppercase">
+              RevenueCat Store &amp; Billing
+            </div>
+            <h2 className="font-display text-xl text-white">Armory Store &amp; VIP Pass</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="game-btn-secondary w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+            aria-label="Close store"
+          >
+            ✕
+          </button>
+        </div>
+
+        {isVipActive && (
+          <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 p-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-amber-300 text-xs font-bold">
+              <Sparkles className="w-4 h-4" />
+              <span>VIP BATTLE PASS ACTIVE · 2× DAILY CREDITS &amp; UNLOCKED BONUSES</span>
+            </div>
+          </div>
+        )}
+
+        {toast && (
+          <div className="rounded-xl border border-sky-400/40 bg-sky-500/15 p-3 text-xs text-sky-200 font-bold">
+            {toast}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="py-12 text-center text-sm text-slate-400 font-mono-num animate-pulse">
+            Connecting to RevenueCat Billing Gateway...
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {offerings.map((pkg) => (
+              <div
+                key={pkg.id}
+                className={`rounded-xl border p-4 flex flex-col justify-between gap-3 relative ${
+                  pkg.popular
+                    ? 'border-amber-400/60 bg-gradient-to-b from-amber-500/15 to-black/40'
+                    : 'border-white/12 bg-black/35'
+                }`}
+              >
+                {pkg.popular && (
+                  <span className="absolute -top-2.5 right-3 bg-amber-400 text-slate-950 font-display text-[9px] px-2 py-0.5 rounded-full uppercase tracking-wider font-extrabold">
+                    Most Popular
+                  </span>
+                )}
+                <div>
+                  <div className="text-sm font-display text-white">{pkg.title}</div>
+                  <div className="text-base font-mono-num font-extrabold text-amber-300 mt-0.5">
+                    {pkg.price}
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed mt-2">{pkg.desc}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleBuy(pkg.id)}
+                  className={`w-full py-2.5 rounded-xl text-xs font-display tracking-wider uppercase flex items-center justify-center gap-1.5 ${
+                    pkg.popular ? 'game-btn-gold' : 'game-btn-secondary'
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5" /> Purchase Package
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between pt-2 border-t border-white/10">
+          <button
+            type="button"
+            onClick={handleRestore}
+            className="text-xs font-bold text-slate-400 hover:text-white underline"
+          >
+            Restore Purchases
+          </button>
+          <div className="text-[11px] text-slate-500 font-mono-num">
+            Credits Balance: <span className="text-amber-300 font-bold">{save.coins} CR</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AboutCreatorsModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md pointer-events-auto overflow-y-auto">
+      <div className="game-panel rounded-2xl max-w-lg w-full p-6 space-y-6 text-left border border-amber-400/35 relative">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-bold tracking-[0.2em] text-amber-300 uppercase">
+              Leadership &amp; Studio Credits
+            </div>
+            <h2 className="font-display text-xl text-white">About Game Creators</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="game-btn-secondary w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+            aria-label="Close creators modal"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          <div className="rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-500/15 via-black/40 to-transparent p-4 flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-amber-500/25 border border-amber-400/50 flex items-center justify-center text-amber-300 font-display text-lg shrink-0">
+              EF
+            </div>
+            <div>
+              <div className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">
+                Game Creator &amp; Founder
+              </div>
+              <div className="font-display text-lg text-white">Emmanuel Jimah Bakeri</div>
+              <p className="text-xs text-slate-300 mt-0.5 leading-snug">
+                Visionary game architect, gameplay director, and creator behind RIONATION: Trigger Frontier.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-sky-400/35 bg-gradient-to-r from-sky-500/15 via-black/40 to-transparent p-4 flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-sky-500/25 border border-sky-400/50 flex items-center justify-center text-sky-300 font-display text-lg shrink-0">
+              BS
+            </div>
+            <div>
+              <div className="text-[11px] font-bold text-sky-400 uppercase tracking-wider">
+                Chief Executive Officer (CEO)
+              </div>
+              <div className="font-display text-lg text-white">Bright Saaka</div>
+              <p className="text-xs text-slate-300 mt-0.5 leading-snug">
+                Executive leadership, studio strategy, and global publishing operations.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/10 bg-black/30 p-4 text-xs text-slate-300 leading-relaxed space-y-2">
+            <div className="font-display text-slate-100 uppercase tracking-wider text-[11px] text-amber-300">
+              Studio Mission &amp; Technology
+            </div>
+            <p>
+              RIONATION: Trigger Frontier combines tactical cover mechanics, precision mobile touch controls inspired by elite tactical shooters, and high-performance HTML5 canvas rendering.
+            </p>
+            <p className="text-[11px] text-slate-400 pt-1">
+              © 2026 RIONATION Studios. All rights reserved. Powered by RevenueCat Billing &amp; AI Studio.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="game-btn-primary w-full py-3 rounded-xl text-xs font-extrabold tracking-wider uppercase"
+        >
+          Return to Title
+        </button>
+      </div>
+    </div>
+  );
+}

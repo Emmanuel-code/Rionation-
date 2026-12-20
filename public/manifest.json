@@ -1,0 +1,10 @@
+{
+  "name": "RIONATION: Trigger Frontier",
+  "short_name": "RIONATION",
+  "description": "Tactical 2D run-and-gun shooter locked to landscape orientation.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0d1218",
+  "theme_color": "#0e1b2d"
+}

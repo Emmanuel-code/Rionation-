@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Flame, Hammer, Map, Play, Radio, Settings, Shield, Target, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Flame, Hammer, Map, Play, Radio, Settings, Shield, Sparkles, Target, Volume2, VolumeX, Zap } from 'lucide-react';
 import { countClaimableBounties, generateDailyMissions } from '../game/bounties';
 import { PERKS } from '../game/perks';
 import type { SaveData } from '../game/types';
@@ -19,6 +19,8 @@ interface TitleScreenProps {
   onOpenMastery: () => void;
   onOpenBuilder: () => void;
   onOpenArmory: () => void;
+  onOpenStore: () => void;
+  onOpenAbout: () => void;
   onOpenSettings: () => void;
   onToggleMute: () => void;
 }
@@ -34,6 +36,8 @@ export function TitleScreen({
   onOpenMastery,
   onOpenBuilder,
   onOpenArmory,
+  onOpenStore,
+  onOpenAbout,
   onOpenSettings,
   onToggleMute,
 }: TitleScreenProps) {
@@ -276,6 +280,22 @@ export function TitleScreen({
             >
               <Shield className="w-4 h-4 opacity-80" />
               Armory
+            </button>
+            <button
+              type="button"
+              onClick={onOpenStore}
+              className="game-btn-gold min-h-[44px] px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-4 h-4 text-amber-300" />
+              Store
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAbout}
+              className="game-btn-secondary min-h-[44px] px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <span className="font-bold text-amber-400">EF/BS</span>
+              Creators
             </button>
           </div>
         </div>

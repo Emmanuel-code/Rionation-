@@ -45,3 +45,23 @@ export function useMobileState() {
 
   return { isTouch, isPortrait };
 }
+
+export async function lockLandscapeOrientation(requestFs = false): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (requestFs && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen().catch(() => undefined);
+    }
+    const orient = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: 'landscape') => Promise<void>;
+    };
+    if (orient?.lock) {
+      await orient.lock('landscape');
+      return true;
+    }
+  } catch {
+    // Gracefully ignored on browsers/iframes that disallow programmatic orientation lock (e.g., iOS Safari).
+  }
+  return false;
+}
+

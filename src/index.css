@@ -192,10 +192,29 @@
   }
 }
 
+.rotate-phone-anim {
+  animation: rotatePhoneAnim 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes rotatePhoneAnim {
+  0%,
+  18% {
+    transform: rotate(0deg);
+  }
+  48%,
+  78% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .combo-pop,
   .medal-slide,
   .boss-banner-in,
+  .rotate-phone-anim,
   .game-btn-primary,
   .game-btn-secondary,
   .game-btn-gold {

@@ -782,6 +782,8 @@ export interface SaveData {
   music: boolean;
   graphics: GraphicsSettings;
   customLevels: CustomLevelJSON[];
+  isVip?: boolean;
+  vipExpiresAt?: number;
 }
 
 export interface HudSnapshot {

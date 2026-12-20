@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { RotateCw } from 'lucide-react';
+import { Maximize2, RotateCw, Smartphone } from 'lucide-react';
 import { GameHud } from './components/GameHud';
 import { TitleScreen } from './components/TitleScreen';
 import { audio } from './game/audio';
@@ -29,6 +29,12 @@ const BountiesModal = lazy(() =>
 const SettingsModal = lazy(() =>
   import('./components/Overlays').then((m) => ({ default: m.SettingsModal }))
 );
+const StoreModal = lazy(() =>
+  import('./components/Overlays').then((m) => ({ default: m.StoreModal }))
+);
+const AboutCreatorsModal = lazy(() =>
+  import('./components/Overlays').then((m) => ({ default: m.AboutCreatorsModal }))
+);
 import { claimDailyMission, claimDailySweep } from './game/bounties';
 import { TOTAL_LEVELS, createStarterCustomLevel } from './game/levels';
 import { purchasePerk } from './game/perks';
@@ -42,7 +48,7 @@ import type {
   WeaponId,
   WeaponSkinId,
 } from './game/types';
-import { useMobileState } from './game/useMobileState';
+import { lockLandscapeOrientation, useMobileState } from './game/useMobileState';
 import { SKINS, WEAPON_SKINS } from './game/weapons';
 
 export default function App() {
@@ -52,10 +58,11 @@ export default function App() {
   const [save, setSave] = useState<SaveData>(() => loadSave());
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [customDraft, setCustomDraft] = useState<CustomLevelJSON>(() => createStarterCustomLevel());
-  const [dismissRotate, setDismissRotate] = useState(false);
   const [showStoryModal, setShowStoryModal] = useState(false);
   const [showBountiesModal, setShowBountiesModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showStoreModal, setShowStoreModal] = useState(false);
+  const [showAboutModal, setShowAboutModal] = useState(false);
   const [armoryTab, setArmoryTab] = useState<'suits' | 'weapons' | 'mastery'>('suits');
   const { isTouch, isPortrait } = useMobileState();
 
@@ -80,13 +87,15 @@ export default function App() {
   const handlePlayCampaign = useCallback(() => {
     const eng = engineRef.current;
     if (!eng) return;
+    if (isTouch) void lockLandscapeOrientation(false);
     const target = Math.min(TOTAL_LEVELS, eng.getSave().unlocked || 1);
     eng.startCampaignLevel(target);
-  }, []);
+  }, [isTouch]);
 
   const handlePlaySurvival = useCallback(() => {
+    if (isTouch) void lockLandscapeOrientation(false);
     engineRef.current?.startSurvivalMode();
-  }, []);
+  }, [isTouch]);
 
   const handleSelectCampaign = useCallback((levelId: number) => {
     engineRef.current?.startCampaignLevel(levelId);
@@ -310,7 +319,18 @@ export default function App() {
 
   const mode = hud?.mode ?? 'TITLE';
   const isTestingCustom = engineRef.current?.isTestingCustom() ?? false;
-  const showRotatePrompt = isTouch && isPortrait && !dismissRotate && mode !== 'BUILDER';
+  const forceLandscapeBlock = isPortrait;
+
+  // Auto-pause active gameplay whenever device/window enters portrait mode
+  useEffect(() => {
+    if (forceLandscapeBlock && mode === 'PLAYING') {
+      engineRef.current?.pause();
+    }
+  }, [forceLandscapeBlock, mode]);
+
+  const handleLockLandscapeClick = useCallback(() => {
+    void lockLandscapeOrientation(true);
+  }, []);
 
   return (
     <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#0d1218] select-none">
@@ -322,7 +342,7 @@ export default function App() {
         }`}
       />
 
-      {mode === 'TITLE' && !showStoryModal && !showBountiesModal && !showSettingsModal && (
+      {mode === 'TITLE' && !showStoryModal && !showBountiesModal && !showSettingsModal && !showStoreModal && !showAboutModal && (
         <TitleScreen
           save={save}
           isTouch={isTouch}
@@ -340,6 +360,8 @@ export default function App() {
             setArmoryTab('suits');
             handleOpenMode('ARMORY');
           }}
+          onOpenStore={() => setShowStoreModal(true)}
+          onOpenAbout={() => setShowAboutModal(true)}
           onOpenSettings={() => setShowSettingsModal(true)}
           onToggleMute={handleToggleMute}
         />
@@ -378,6 +400,22 @@ export default function App() {
             onUpdateGraphics={handleUpdateGraphics}
             onClose={() => setShowSettingsModal(false)}
           />
+        )}
+
+        {mode === 'TITLE' && showStoreModal && (
+          <StoreModal
+            save={save}
+            onUpdateSave={(next) => {
+              const eng = engineRef.current;
+              if (eng) eng.setSave(next);
+              setSave(next);
+            }}
+            onClose={() => setShowStoreModal(false)}
+          />
+        )}
+
+        {mode === 'TITLE' && showAboutModal && (
+          <AboutCreatorsModal onClose={() => setShowAboutModal(false)} />
         )}
 
         {hud &&
@@ -473,26 +511,32 @@ export default function App() {
         )}
       </Suspense>
 
-      {showRotatePrompt && (
-        <div className="fixed inset-x-3 bottom-3 z-50 pointer-events-auto flex justify-center">
-          <div className="game-panel rounded-2xl px-4 py-3 flex items-center gap-3 max-w-sm w-full shadow-2xl">
-            <div className="w-10 h-10 rounded-xl bg-amber-600/25 border border-amber-400/45 text-amber-300 flex items-center justify-center shrink-0">
-              <RotateCw className="w-5 h-5" />
+      {forceLandscapeBlock && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-[#090d13]/95 backdrop-blur-md pointer-events-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rotate device to landscape"
+        >
+          <div className="game-panel rounded-2xl px-6 py-7 max-w-xs w-full text-center border border-amber-400/35 shadow-2xl">
+            <div className="mx-auto mb-5 w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 relative">
+              <Smartphone className="w-8 h-8 rotate-phone-anim" />
+              <RotateCw className="w-4 h-4 text-amber-400 absolute -top-1.5 -right-1.5 bg-[#0e141b] rounded-full p-0.5" />
             </div>
-            <div className="flex-1 min-w-0 text-left">
-              <div className="font-display text-sm text-slate-100 leading-tight">
-                Rotate for best view
-              </div>
-              <div className="text-[11px] text-slate-400 leading-tight mt-0.5">
-                Landscape gives full run-and-gun sightlines.
-              </div>
-            </div>
+            <h2 className="font-display text-lg tracking-wide text-slate-100 uppercase">
+              Rotate to Landscape
+            </h2>
+            <p className="text-xs text-slate-400 mt-2 leading-relaxed">
+              RIONATION is locked to landscape mode for full combat sightlines and tactical controls.
+              {mode === 'PAUSED' ? ' Your mission is paused safely.' : ''}
+            </p>
             <button
               type="button"
-              onClick={() => setDismissRotate(true)}
-              className="game-btn-secondary px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0"
+              onClick={handleLockLandscapeClick}
+              className="game-btn-gold mt-5 w-full py-2.5 px-4 rounded-xl text-xs font-extrabold tracking-wider uppercase inline-flex items-center justify-center gap-2"
             >
-              Got it
+              <Maximize2 className="w-3.5 h-3.5" />
+              Lock Landscape
             </button>
           </div>
         </div>
