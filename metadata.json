@@ -1,0 +1,6 @@
+{
+  "name": "RIONATION: Trigger Frontier",
+  "description": "RIONATION: Trigger Frontier — Operation Iron Horizon. A mobile-first tactical 2D run-and-gun shooter with cover props, manual reload, scope zoom, target lock, 7 weapons, 15 campaign stages across 3 sectors with 3 bosses, and a custom Level Builder.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

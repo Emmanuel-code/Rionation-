@@ -1,0 +1,205 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    font-family: "Bricolage Grotesque", system-ui, -apple-system, sans-serif;
+    background-color: #0e1b2d;
+    -webkit-font-smoothing: antialiased;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  canvas {
+    touch-action: none;
+  }
+
+  button {
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus-visible {
+    outline: 3px solid #ffd54f;
+    outline-offset: 2px;
+  }
+}
+
+.touch-zone {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.safe-hud {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-right: max(0.65rem, env(safe-area-inset-right));
+  padding-bottom: max(0.55rem, env(safe-area-inset-bottom));
+  padding-left: max(0.65rem, env(safe-area-inset-left));
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.font-display {
+  font-family: "Archivo Black", "Bricolage Grotesque", sans-serif;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-panel {
+  background: linear-gradient(180deg, rgba(20, 26, 33, 0.94) 0%, rgba(12, 16, 21, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f1f5f9;
+}
+
+.game-btn-primary {
+  background: linear-gradient(180deg, #b91c1c 0%, #8b1515 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 190, 180, 0.28);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), filter 140ms ease, box-shadow 140ms ease;
+}
+
+.game-btn-primary:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px rgba(185, 28, 28, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+.game-btn-primary:active {
+  transform: translateY(1px) scale(0.99);
+  filter: brightness(0.96);
+}
+
+.game-btn-secondary {
+  background: linear-gradient(180deg, rgba(38, 46, 56, 0.86) 0%, rgba(22, 28, 35, 0.9) 100%);
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease, border-color 140ms ease;
+}
+
+.game-btn-secondary:hover {
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.game-btn-secondary:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.game-btn-gold {
+  background: linear-gradient(180deg, #b47d1e 0%, #855810 100%);
+  color: #fffdf7;
+  border: 1px solid rgba(255, 224, 150, 0.36);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 240, 200, 0.28);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), filter 140ms ease;
+}
+
+.game-btn-gold:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.game-btn-gold:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.hud-chip {
+  background: rgba(13, 18, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #e2e8f0;
+}
+
+.combo-pop {
+  animation: comboPop 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes comboPop {
+  0% {
+    transform: scale(0.88);
+  }
+  60% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.damage-vignette {
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(165, 22, 22, 0.62) 100%);
+  transition: opacity 140ms ease;
+}
+
+.medal-slide {
+  animation: medalSlide 210ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes medalSlide {
+  0% {
+    opacity: 0;
+    transform: translateX(18px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.boss-banner-in {
+  animation: bossBannerIn 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes bossBannerIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+    letter-spacing: 0.24em;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    letter-spacing: 0.14em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .combo-pop,
+  .medal-slide,
+  .boss-banner-in,
+  .game-btn-primary,
+  .game-btn-secondary,
+  .game-btn-gold {
+    animation: none !important;
+    transition: none !important;
+  }
+}
