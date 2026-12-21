@@ -512,3 +512,118 @@
   .touch-weapon-card { right: 244px; width: 128px; }
   .touch-minimap { width: 146px; }
 }
+
+/* ============================================================
+   Compact edge HUD (Emmanuel feedback: buttons covered gameplay).
+   Same modern-shooter layout, but smaller + far more translucent
+   and hugging the corners so the centre fight stays visible.
+   ============================================================ */
+.touch-hud .touch-controls { padding: 0 2px; }
+.touch-hud .btn-label { font-size: 7px; opacity: .92; }
+.touch-hud .touch-controls .touch-zone {
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.13), rgba(10,15,22,.26) 70%) !important;
+  border: 1.25px solid rgba(255,255,255,.30) !important;
+  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  box-shadow: 0 3px 9px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.16) !important;
+}
+.touch-hud .touch-controls .touch-zone svg { width: 18px; height: 18px; }
+
+/* Left movement: tighter, bottom-left corner */
+.touch-hud .move-pad { width: 134px !important; gap: 4px !important; }
+.touch-hud .move-pad .touch-zone { width: 42px; height: 42px; }
+.touch-hud .move-pad .touch-zone[aria-label="Move Left"],
+.touch-hud .move-pad .touch-zone[aria-label="Move Right"] { width: 52px; height: 52px; }
+
+/* Right arc: compact, bottom-right corner */
+.touch-hud .action-cluster { width: 200px; height: 152px; }
+.touch-hud .utility-row .touch-zone { width: 42px !important; height: 42px !important; }
+.touch-hud .utility-row .btn-reload { right: 90px; top: 0; }
+.touch-hud .utility-row .btn-roll   { right: 44px; top: 2px; }
+.touch-hud .utility-row .btn-frag   { right: 0;    top: 26px; }
+.touch-hud .touch-controls .fire-btn {
+  right: 2px; bottom: 16px; width: 78px !important; height: 78px !important;
+  background: radial-gradient(circle at 35% 28%, rgba(255,205,90,.78), rgba(220,90,10,.60) 62%, rgba(160,40,5,.55)) !important;
+  border: 1.5px solid rgba(255,230,170,.65) !important;
+  box-shadow: 0 6px 16px rgba(220,90,10,.32), inset 0 2px 0 rgba(255,255,255,.3) !important;
+}
+.touch-hud .touch-controls .fire-btn .fire-label { font-size: 9px; }
+.touch-hud .jump-btn   { right: 92px;  bottom: 2px;  width: 52px !important; height: 52px !important; }
+.touch-hud .crouch-btn { right: 100px; bottom: 60px; width: 44px !important; height: 44px !important; }
+
+/* Minimap: small, top-left corner, see-through */
+.touch-minimap {
+  width: 134px; padding: 5px 8px 6px; border-radius: 11px;
+  top: max(.35rem, env(safe-area-inset-top));
+  left: max(.4rem, env(safe-area-inset-left));
+  background: rgba(8,12,18,.34); border-color: rgba(255,255,255,.16);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  box-shadow: 0 3px 10px rgba(0,0,0,.25);
+}
+.touch-minimap-head { font-size: 9px; }
+.touch-route { height: 10px; margin: 3px 2px 2px; }
+.touch-minimap-objective { font-size: 8px; }
+
+/* Health: slim bar along the very bottom, off-centre */
+.touch-health {
+  left: 33%; bottom: max(.45rem, env(safe-area-inset-bottom));
+  width: min(196px, 27vw); padding: 5px 9px; gap: 5px;
+  background: rgba(8,12,18,.38); border-color: rgba(255,255,255,.16);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  box-shadow: 0 3px 10px rgba(0,0,0,.25);
+}
+.touch-health-icon { width: 15px; height: 15px; }
+.touch-health-track { height: 10px; }
+.touch-health-num { font-size: 14px; }
+
+/* Weapon card: slim, tucked left of the action arc */
+.touch-weapon-card {
+  right: 206px; bottom: max(.45rem, env(safe-area-inset-bottom));
+  width: 108px; padding: 5px 9px 6px; border-radius: 12px;
+  background: rgba(8,12,18,.38); border-color: rgba(255,255,255,.16);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  box-shadow: 0 3px 10px rgba(0,0,0,.25);
+}
+.touch-weapon-name { font-size: 9px; }
+.touch-weapon-ammo { font-size: 18px; }
+.touch-weapon-ammo small { font-size: 11px; }
+.touch-weapon-switch { font-size: 7px; margin-top: 1px; }
+
+/* Top-right score / mute / pause: smaller, see-through */
+.touch-hud .hud-right-cluster > div:first-child > button {
+  width: 32px; height: 32px; background: rgba(8,12,18,.34);
+  border-color: rgba(255,255,255,.16);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+}
+.touch-hud .mission-banner { max-width: 320px; opacity: .92; }
+
+/* Very short landscape phones: shrink a touch more */
+@media (max-height: 430px) and (orientation: landscape) {
+  .touch-hud .action-cluster { width: 192px; height: 146px; }
+  .touch-hud .touch-controls .fire-btn { width: 74px !important; height: 74px !important; bottom: 14px; }
+  .touch-hud .jump-btn { width: 50px !important; height: 50px !important; right: 88px; }
+  .touch-hud .crouch-btn { width: 42px !important; height: 42px !important; right: 96px; bottom: 58px; }
+  .touch-hud .utility-row .touch-zone { width: 40px !important; height: 40px !important; }
+  .touch-hud .utility-row .btn-reload { right: 86px; }
+  .touch-hud .utility-row .btn-roll { right: 42px; }
+  .touch-hud .move-pad { width: 128px !important; }
+  .touch-hud .move-pad .touch-zone { width: 40px; height: 40px; }
+  .touch-hud .move-pad .touch-zone[aria-label="Move Left"],
+  .touch-hud .move-pad .touch-zone[aria-label="Move Right"] { width: 50px; height: 50px; }
+  .touch-weapon-card { right: 198px; width: 102px; }
+  .touch-health { width: min(184px, 26vw); }
+  .touch-minimap { width: 128px; }
+}
+
+/* Briefing banner + score: compact on touch so centre stays clear */
+.touch-hud .mission-banner { max-width: 368px; margin-top: 0; }
+.touch-hud .mission-banner > button {
+  padding: 6px 9px; gap: 8px; border-radius: 10px;
+  background: rgba(8,12,18,.46); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+}
+.touch-hud .mission-banner img,
+.touch-hud .mission-banner > button > div:first-child { width: 28px; height: 28px; }
+.touch-hud .mission-banner .text-xs { font-size: 11px; line-height: 1.3; }
+.touch-hud .hud-right-cluster .hud-chip {
+  padding: 3px 8px; font-size: 11px;
+  background: rgba(8,12,18,.38); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+}
