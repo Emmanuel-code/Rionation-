@@ -143,6 +143,103 @@ function hash(n: number) {
   return x - Math.floor(x);
 }
 
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** Smooth 0→1 ramp between edges; used to blend poses instead of snapping. */
+const smoothstep = (edge0: number, edge1: number, v: number) => {
+  const t = clamp01((v - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+};
+const easeInOut = (t: number) => {
+  const c = clamp01(t);
+  return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+};
+
+/**
+ * Full-screen gradients are identical every frame for a given size/biome, so
+ * cache them instead of allocating 4–5 CanvasGradients per frame. Keyed by
+ * canvas size + biome; a resize or biome change rebuilds the set once.
+ */
+interface FrameGradients {
+  key: string;
+  sky: CanvasGradient;
+  sunOuter: CanvasGradient;
+  cinema: CanvasGradient;
+  focus: CanvasGradient;
+  lowHp: CanvasGradient;
+}
+let frameGradients: FrameGradients | null = null;
+
+function getFrameGradients(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  biome: string,
+  pal: (typeof BIOMES)['frontier']
+): FrameGradients {
+  const key = `${W}x${H}:${biome}`;
+  if (frameGradients && frameGradients.key === key) return frameGradients;
+
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, pal.skyTop);
+  sky.addColorStop(0.52, pal.skyMid);
+  sky.addColorStop(0.86, pal.skyBottom);
+  sky.addColorStop(1, pal.hillFar);
+
+  const sunX = W * 0.8;
+  const sunY = Math.max(70, H * 0.19);
+  const sunOuter = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, Math.max(240, W * 0.28));
+  sunOuter.addColorStop(0, pal.sunColor);
+  sunOuter.addColorStop(
+    0.14,
+    biome === 'scrapyard'
+      ? 'rgba(255, 168, 88, 0.34)'
+      : biome === 'citadel'
+        ? 'rgba(248, 130, 120, 0.24)'
+        : 'rgba(255, 232, 185, 0.3)'
+  );
+  sunOuter.addColorStop(0.45, biome === 'scrapyard' ? 'rgba(217, 119, 54, 0.11)' : 'rgba(210, 195, 165, 0.08)');
+  sunOuter.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+  const cinema = ctx.createRadialGradient(
+    W * 0.5,
+    H * 0.48,
+    Math.min(W, H) * 0.34,
+    W * 0.5,
+    H * 0.5,
+    Math.max(W, H) * 0.76
+  );
+  cinema.addColorStop(0, 'rgba(0,0,0,0)');
+  cinema.addColorStop(1, 'rgba(6, 9, 13, 0.42)');
+
+  const focus = ctx.createRadialGradient(
+    W / 2,
+    H / 2,
+    Math.min(W, H) * 0.28,
+    W / 2,
+    H / 2,
+    Math.max(W, H) * 0.72
+  );
+  focus.addColorStop(0, 'rgba(14, 116, 144, 0.03)');
+  focus.addColorStop(0.75, 'rgba(8, 47, 73, 0.2)');
+  focus.addColorStop(1, 'rgba(2, 18, 30, 0.5)');
+
+  // Alpha is baked at 1 and scaled with globalAlpha at draw time for the pulse.
+  const lowHp = ctx.createRadialGradient(
+    W * 0.5,
+    H * 0.5,
+    Math.min(W, H) * 0.3,
+    W * 0.5,
+    H * 0.5,
+    Math.max(W, H) * 0.72
+  );
+  lowHp.addColorStop(0, 'rgba(185, 28, 28, 0)');
+  lowHp.addColorStop(1, 'rgba(185, 28, 28, 1)');
+
+  frameGradients = { key, sky, sunOuter, cinema, focus, lowHp };
+  return frameGradients;
+}
+
 export function drawWeaponSprite(
   ctx: CanvasRenderingContext2D,
   weaponId: WeaponId,
@@ -406,19 +503,22 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.save();
 
-  // Multi-stop atmospheric sky gradient
-  const sky = ctx.createLinearGradient(0, 0, 0, H);
-  sky.addColorStop(0, pal.skyTop);
-  sky.addColorStop(0.52, pal.skyMid);
-  sky.addColorStop(0.86, pal.skyBottom);
-  sky.addColorStop(1, pal.hillFar);
-  ctx.fillStyle = sky;
+  // Pixel budget: at high DPR on a large canvas the backing store can exceed
+  // 8 MP (e.g. 1080p @ DPR 2), where full-screen pattern/gradient fills and
+  // dense weather dominate frame time. Above ~3.2 MP, trim decorative counts
+  // (stars, clouds, rain, bloom lights) and skip the film-grain pass; gameplay
+  // readability layers are never reduced. Phone landscape stays full detail.
+  const backingPixels = W * H * dpr * dpr;
+  const lowDetail = backingPixels > 3_200_000;
+
+  const grads = getFrameGradients(ctx, W, H, L.biome, pal);
+  ctx.fillStyle = grads.sky;
   ctx.fillRect(0, 0, W, H);
 
   // Subtle high-altitude stars in Citadel
   if (L.biome === 'citadel') {
     ctx.fillStyle = 'rgba(220,235,255,0.7)';
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < (lowDetail ? 24 : 48); i++) {
       const sx = ((hash(i * 19.3) * W - cam * 0.025) % W + W) % W;
       const sy = hash(i * 31.7) * H * 0.44;
       const r = 0.65 + (i % 3) * 0.45;
@@ -437,15 +537,10 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     ctx.fillRect(0, 0, W, H * 0.65);
   }
 
-  // Sun / Moon with multi-stage atmospheric scattering halo
+  // Sun / Moon with multi-stage atmospheric scattering halo (cached gradient)
   const sunX = W * 0.8;
   const sunY = Math.max(70, H * 0.19);
-  const sunOuter = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, Math.max(240, W * 0.28));
-  sunOuter.addColorStop(0, pal.sunColor);
-  sunOuter.addColorStop(0.14, L.biome === 'scrapyard' ? 'rgba(255, 168, 88, 0.34)' : L.biome === 'citadel' ? 'rgba(248, 130, 120, 0.24)' : 'rgba(255, 232, 185, 0.3)');
-  sunOuter.addColorStop(0.45, L.biome === 'scrapyard' ? 'rgba(217, 119, 54, 0.11)' : 'rgba(210, 195, 165, 0.08)');
-  sunOuter.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = sunOuter;
+  ctx.fillStyle = grads.sunOuter;
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = pal.sunColor;
   ctx.globalAlpha = 0.82;
@@ -458,8 +553,9 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const rayAlpha = L.biome === 'citadel' ? 0.035 : L.biome === 'scrapyard' ? 0.055 : 0.06;
-  for (let i = 0; i < 4; i++) {
-    const spread = (i - 1.5) * 0.24;
+  const rayCount = lowDetail ? 2 : 4;
+  for (let i = 0; i < rayCount; i++) {
+    const spread = (i - (rayCount - 1) / 2) * 0.24;
     const rx = sunX + spread * W * 0.45;
     const rayW = 75 + (i % 2) * 55;
     const rGrad = ctx.createLinearGradient(rx, sunY - 20, rx - H * 0.48, H);
@@ -489,7 +585,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
       cg.addColorStop(1, `rgba(${colRgb}, 0)`);
       ctx.fillStyle = cg;
       ctx.beginPath();
-      ctx.ellipse(cx + ox, cy + oy, rad * 1.9, rad * 0.85, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + ox, cy + oy, Math.max(0.01, rad * 1.9), Math.max(0.01, rad * 0.85), 0, 0, Math.PI * 2);
       ctx.fill();
     }
   };
@@ -499,7 +595,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
       : L.biome === 'scrapyard'
       ? '235, 175, 128'
       : '216, 224, 232';
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < (lowDetail ? 3 : 6); i++) {
     const span = W + 520;
     const cx = (((i * 320 + elapsed * (4 + (i % 3) * 2.5) - cam * 0.08) % span) + span) % span - 260;
     const cy = 52 + (i % 3) * 46;
@@ -740,7 +836,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
       sg.addColorStop(1, 'rgba(24, 24, 27, 0)');
       ctx.fillStyle = sg;
       ctx.beginPath();
-      ctx.ellipse(sm.x, sm.y + 1, sm.radius, sm.radius * 0.24, 0, 0, Math.PI * 2);
+      ctx.ellipse(sm.x, sm.y + 1, Math.max(0.01, sm.radius), Math.max(0.01, sm.radius * 0.24), 0, 0, Math.PI * 2);
       ctx.fill();
       // Cooling ember rim for freshly blasted craters
       if (age < 5.5) {
@@ -748,7 +844,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
         ctx.strokeStyle = `rgba(251, 146, 60, ${heat.toFixed(3)})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(sm.x, sm.y + 1, sm.radius * 0.56, sm.radius * 0.12, 0, 0, Math.PI * 2);
+        ctx.ellipse(sm.x, sm.y + 1, Math.max(0.01, sm.radius * 0.56), Math.max(0.01, sm.radius * 0.12), 0, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.restore();
@@ -1549,7 +1645,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
         ctx.strokeStyle = `rgba(226, 232, 240, ${(1 - cycle) * 0.34})`;
         ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.ellipse(rx, p.y + 1.8, rad, rad * 0.26, 0, 0, Math.PI * 2);
+        ctx.ellipse(rx, p.y + 1.8, Math.max(0.01, rad), Math.max(0.01, rad * 0.26), 0, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -1589,7 +1685,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     }
 
     // Projectile illumination pools (capped at 16 active rounds for guaranteed 60fps on mobile)
-    const maxLitBullets = Math.min(16, state.bullets.length);
+    const maxLitBullets = Math.min(lowDetail ? 8 : 16, state.bullets.length);
     for (let i = 0; i < maxLitBullets; i++) {
       const b = state.bullets[i];
       if (b.x < leftCull || b.x > rightCull) continue;
@@ -1716,7 +1812,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
       ctx.translate(p.x, p.y);
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.ellipse(0, 0, p.size, Math.max(1.3, p.size * 0.28), 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, Math.max(0.01, p.size), Math.max(1.3, p.size * 0.28), 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     } else if (p.shape === 'ring') {
@@ -1813,11 +1909,11 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
       ctx.rotate(Math.atan2(p.vy, p.vx));
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.ellipse(0, 0, len * 0.65, thickness, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, Math.max(0.01, len * 0.65), Math.max(0.01, thickness), 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = p.coreColor || '#ffffff';
       ctx.beginPath();
-      ctx.ellipse(len * 0.14, 0, len * 0.38, Math.max(0.7, thickness * 0.45), 0, 0, Math.PI * 2);
+      ctx.ellipse(len * 0.14, 0, Math.max(0.01, len * 0.38), Math.max(0.7, thickness * 0.45), 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     } else if (p.shape === 'droplet') {
@@ -1829,12 +1925,12 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
       ctx.rotate(Math.atan2(p.vy, p.vx));
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.ellipse(0, 0, p.size * stretch, Math.max(1.1, p.size * 0.56), 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, Math.max(0.01, p.size * stretch), Math.max(1.1, p.size * 0.56), 0, 0, Math.PI * 2);
       ctx.fill();
       if (p.coreColor) {
         ctx.fillStyle = p.coreColor;
         ctx.beginPath();
-        ctx.ellipse(p.size * 0.2, -p.size * 0.12, p.size * stretch * 0.38, Math.max(0.6, p.size * 0.2), 0, 0, Math.PI * 2);
+        ctx.ellipse(p.size * 0.2, -p.size * 0.12, Math.max(0.01, p.size * stretch * 0.38), Math.max(0.6, p.size * 0.2), 0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -1872,8 +1968,13 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     ctx.globalAlpha = alpha;
     ctx.save();
     ctx.translate(f.x, f.y);
-    const sc = f.scale || 1;
+    // Pop-in: numbers land oversized and settle, so a fresh hit reads at a
+    // glance even in a crowd of older floaters.
+    const age = 1 - clamp01(f.life / Math.max(0.01, f.maxLife));
+    const pop = 1 + 0.34 * Math.exp(-age * 7);
+    const sc = (f.scale || 1) * pop;
     ctx.scale(sc, sc);
+    ctx.lineJoin = 'round';
     ctx.font = '900 15px "Archivo Black", system-ui';
     ctx.textAlign = 'center';
     ctx.lineWidth = 4;
@@ -1889,7 +1990,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
 
   // Real Biome Weather Layer (60fps mobile-friendly screen-space streaks & embers)
   if (L.biome === 'frontier' || L.biome === 'citadel') {
-    const rainCount = L.biome === 'citadel' ? 74 : 52;
+    const rainCount = lowDetail ? 34 : L.biome === 'citadel' ? 74 : 52;
     ctx.strokeStyle = L.biome === 'citadel' ? 'rgba(195, 220, 255, 0.22)' : 'rgba(220, 232, 240, 0.19)';
     ctx.lineWidth = 1.1;
     ctx.beginPath();
@@ -1955,25 +2056,31 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     const mx = state.mouseScreenX;
     const my = state.mouseScreenY;
     const col = (player.activeReloadBuffT || 0) > 0 ? '#facc15' : player.airTime ? '#fde047' : WEAPONS[player.activeWeapon].color;
+    // Reticle blooms with recoil and settles back — shot timing is readable
+    // from the crosshair alone, without watching the muzzle.
+    const bloom = Math.min(7, (player.recoil || 0) * 0.9) + (player.muzzleFlash > 0 ? 2 : 0);
+    const ringR = 10 + bloom * 0.55;
+    const gap = 6 + bloom;
+    const armEnd = 16 + bloom;
     ctx.save();
     ctx.translate(mx, my);
     ctx.strokeStyle = 'rgba(0,0,0,0.65)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.strokeStyle = col;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(0, 0, 10, 0, Math.PI * 2);
-    ctx.moveTo(-16, 0);
-    ctx.lineTo(-6, 0);
-    ctx.moveTo(6, 0);
-    ctx.lineTo(16, 0);
-    ctx.moveTo(0, -16);
-    ctx.lineTo(0, -6);
-    ctx.moveTo(0, 6);
-    ctx.lineTo(0, 16);
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+    ctx.moveTo(-armEnd, 0);
+    ctx.lineTo(-gap, 0);
+    ctx.moveTo(gap, 0);
+    ctx.lineTo(armEnd, 0);
+    ctx.moveTo(0, -armEnd);
+    ctx.lineTo(0, -gap);
+    ctx.moveTo(0, gap);
+    ctx.lineTo(0, armEnd);
     ctx.stroke();
     ctx.fillStyle = '#fff';
     ctx.beginPath();
@@ -1999,8 +2106,11 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
         hy = py * view.scale + view.top;
       }
     }
-    const spread = kind === 'kill' ? 6 : kind === 'crit' ? 5 : 4;
-    const arm = kind === 'kill' ? 14 : kind === 'crit' ? 12 : 9;
+    // Arms kick outward as the marker fades, so hit → crit → kill differ in
+    // motion and label, not colour alone (colour-blind safe).
+    const kick = (1 - hAlpha) * 3.5;
+    const spread = (kind === 'kill' ? 6 : kind === 'crit' ? 5 : 4) + kick;
+    const arm = (kind === 'kill' ? 14 : kind === 'crit' ? 12 : 9) + kick;
     const hmCol = kind === 'kill' ? '#ef4444' : kind === 'crit' ? '#facc15' : '#f8fafc';
     ctx.save();
     ctx.translate(hx, hy);
@@ -2029,6 +2139,16 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
       ctx.arc(0, 0, 16 + (1 - hAlpha) * 10, 0, Math.PI * 2);
       ctx.stroke();
     }
+    if (kind !== 'hit') {
+      ctx.font = '900 9px "Archivo Black", system-ui';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+      const label = kind === 'kill' ? 'KILL' : 'CRIT';
+      ctx.strokeText(label, 0, arm + 13);
+      ctx.fillStyle = hmCol;
+      ctx.fillText(label, 0, arm + 13);
+    }
     ctx.restore();
   }
 
@@ -2040,9 +2160,14 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     ctx.translate(W * 0.5, H * 0.5);
     ctx.rotate(state.damageIndicatorAngle);
     ctx.globalAlpha = da * 0.88;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, -0.34, 0.34);
+    ctx.stroke();
     ctx.strokeStyle = '#ef4444';
     ctx.lineWidth = 6.5;
-    ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(0, 0, rad, -0.34, 0.34);
     ctx.stroke();
@@ -2058,11 +2183,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
 
   // Tactical Ballistic Focus optic vignette (subtle rangefinder brackets)
   if (state.focusActive) {
-    const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.28, W / 2, H / 2, Math.max(W, H) * 0.72);
-    vig.addColorStop(0, 'rgba(14, 116, 144, 0.03)');
-    vig.addColorStop(0.75, 'rgba(8, 47, 73, 0.2)');
-    vig.addColorStop(1, 'rgba(2, 18, 30, 0.5)');
-    ctx.fillStyle = vig;
+    ctx.fillStyle = grads.focus;
     ctx.fillRect(0, 0, W, H);
 
     const pad = 26;
@@ -2106,36 +2227,21 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   // Low-HP crimson tactical pulse vignette
   if (state.lowHpPulse) {
     const pulse = 0.22 + (Math.sin(elapsed * 5.2) * 0.5 + 0.5) * 0.24;
-    const lp = ctx.createRadialGradient(
-      W * 0.5,
-      H * 0.5,
-      Math.min(W, H) * 0.3,
-      W * 0.5,
-      H * 0.5,
-      Math.max(W, H) * 0.72
-    );
-    lp.addColorStop(0, 'rgba(185, 28, 28, 0)');
-    lp.addColorStop(1, `rgba(185, 28, 28, ${pulse})`);
-    ctx.fillStyle = lp;
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = grads.lowHp;
     ctx.fillRect(0, 0, W, H);
+    ctx.restore();
   }
 
   // Grounded cinematic lens vignette + warm/cool subtle film grain
-  const cinemaVig = ctx.createRadialGradient(
-    W * 0.5,
-    H * 0.48,
-    Math.min(W, H) * 0.34,
-    W * 0.5,
-    H * 0.5,
-    Math.max(W, H) * 0.76
-  );
-  cinemaVig.addColorStop(0, 'rgba(0,0,0,0)');
-  cinemaVig.addColorStop(1, 'rgba(6, 9, 13, 0.42)');
-  ctx.fillStyle = cinemaVig;
+  ctx.fillStyle = grads.cinema;
   ctx.fillRect(0, 0, W, H);
 
-  const tex = getProceduralTextures(ctx);
-  if (tex.grain) {
+  // Film grain is a full-screen pattern fill — the single priciest decorative
+  // pass at high DPR, so it is the first thing dropped over the pixel budget.
+  const tex = lowDetail ? null : getProceduralTextures(ctx);
+  if (tex?.grain) {
     ctx.save();
     ctx.globalAlpha = 0.24;
     ctx.translate((Math.floor(elapsed * 24) * 37) % 128, (Math.floor(elapsed * 24) * 59) % 128);
@@ -2237,7 +2343,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
       }
     } else {
       const isHeavyStorm = L.biome === 'citadel';
-      const drops = isHeavyStorm ? 54 : 30;
+      const drops = lowDetail ? 22 : isHeavyStorm ? 54 : 30;
       ctx.strokeStyle = isHeavyStorm ? 'rgba(186, 230, 253, 0.32)' : 'rgba(226, 232, 240, 0.22)';
       ctx.lineWidth = isHeavyStorm ? 1.4 : 1.1;
       ctx.beginPath();
@@ -3466,16 +3572,33 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, elapsed: number) {
 
   // Attack telegraph diamond or ? alert cue when player is hiding in cover
   if (e.windup > 0) {
-    ctx.strokeStyle = '#ff3b30';
-    ctx.lineWidth = 2.5;
-    const tr = 7 + Math.sin(elapsed * 42) * 2;
+    // Filled diamond + "!" + sonar ring: an incoming attack reads by shape
+    // and motion, not by a thin red outline alone.
+    const ty = -e.h * 0.68;
+    const tr = 8 + Math.sin(elapsed * 42) * 1.6;
+    const ringT = (elapsed * 2.6 + e.phase) % 1;
+    ctx.strokeStyle = `rgba(255, 59, 48, ${(1 - ringT) * 0.75})`;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(0, -e.h * 0.68 - tr);
-    ctx.lineTo(tr, -e.h * 0.68);
-    ctx.lineTo(0, -e.h * 0.68 + tr);
-    ctx.lineTo(-tr, -e.h * 0.68);
-    ctx.closePath();
+    ctx.arc(0, ty, tr + ringT * 13, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.fillStyle = '#ff3b30';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, ty - tr);
+    ctx.lineTo(tr, ty);
+    ctx.lineTo(0, ty + tr);
+    ctx.lineTo(-tr, ty);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 11px "Archivo Black", system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('!', 0, ty + 0.5);
+    ctx.textBaseline = 'alphabetic';
   } else if ((e.alertT || 0) > 0 && e.attackCd > 0.25 && (e.suppressedT || 0) <= 0) {
     ctx.fillStyle = '#fde047';
     ctx.font = '900 12px "Archivo Black", system-ui';
@@ -3518,13 +3641,29 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, elapsed: number) {
   const flash = e.flash > 0;
   const flinch = flash ? Math.min(1, e.flash / 0.14) : 0;
   const breath = e.type !== 'flyer' && e.type !== 'walker' ? 1 + Math.sin(elapsed * 3.6 + e.phase) * 0.026 : 1;
+  if (flinch > 0) {
+    // Impact ring + knockback shove in the direction the hit travelled, so
+    // the player sees which way their shot pushed the enemy.
+    ctx.strokeStyle = `rgba(255, 255, 255, ${flinch * 0.8})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, e.w * (0.62 + (1 - flinch) * 0.4), e.h * (0.56 + (1 - flinch) * 0.3), 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.translate(Math.max(-6, Math.min(6, e.knockVx * 0.011)) * flinch, -flinch * 1.5);
+  }
   ctx.scale(flip * (1 - flinch * 0.08), (crouched ? 0.84 : 1) * breath * (1 + flinch * 0.06));
   if (flinch > 0) {
     ctx.rotate(-0.14 * flinch);
   }
 
-  const moveAmt = e.type === 'flyer' ? 1 : Math.min(1, Math.abs(e.vx) / 90);
-  const stride = Math.sin(elapsed * (e.type === 'sprinter' ? 17 : 8.5) + e.phase) * moveAmt;
+  // Enemy has no vx field; ground speed is speed (×dir) plus knockback.
+  // Windup/crouch/suppression plant the feet instead of moonwalking.
+  const planted = e.windup > 0 || crouched || (e.suppressedT || 0) > 0;
+  const groundSpeed = Math.abs(e.speed) + Math.abs(e.knockVx) * 0.35;
+  const moveAmt =
+    e.type === 'flyer' ? 1 : Math.min(1, groundSpeed / 90) * (planted ? 0.18 : 1);
+  const strideFreq = e.type === 'sprinter' ? 17 : 6.5 + Math.min(5, groundSpeed / 26);
+  const stride = Math.sin(elapsed * strideFreq + e.phase) * moveAmt;
   const bob = e.type === 'flyer' ? Math.sin(elapsed * 9 + e.phase) * 3 : Math.abs(stride) * 2.2 + (moveAmt < 0.1 ? Math.sin(elapsed * 2.6 + e.phase) * 0.7 : 0);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -4036,27 +4175,47 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, elapsed: number) {
 
   // Burn flame indicator
   if (e.burnT > 0) {
-    ctx.fillStyle = 'rgba(255, 130, 0, 0.85)';
-    ctx.beginPath();
-    ctx.arc((Math.random() - 0.5) * 14, -e.h / 2 - 4, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.arc((Math.random() - 0.5) * 10, -e.h / 2 - 4, 2.5, 0, Math.PI * 2);
-    ctx.fill();
+    // Three flickering tongues on a fixed phase (Math.random here jittered).
+    for (let i = -1; i <= 1; i++) {
+      const flick = Math.sin(elapsed * 21 + e.phase + i * 2.1) * 0.5 + 0.5;
+      const fx = i * 7 + Math.sin(elapsed * 9 + i) * 1.6;
+      const fh = 9 + flick * 7;
+      ctx.fillStyle = 'rgba(255, 130, 0, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(fx - 4, -e.h / 2 + 2);
+      ctx.quadraticCurveTo(fx, -e.h / 2 - fh, fx + 4, -e.h / 2 + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(fx, -e.h / 2 - 1, 2 + flick, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   ctx.restore();
 
   // Crisp tactical HP bar when damaged
   if (e.hp < e.maxHp) {
-    const bw = e.w + 6;
-    const bx = e.x - 3;
-    const by = e.y - 16;
-    ctx.fillStyle = 'rgba(15,23,42,0.9)';
-    ctx.fillRect(bx, by, bw, 5.5);
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(bx + 1, by + 1, Math.max(0, (bw - 2) * (e.hp / e.maxHp)), 3.5);
+    const bw = Math.max(34, e.w + 8);
+    const bx = e.x + e.w / 2 - bw / 2;
+    const by = e.y - 18;
+    const pct = Math.max(0, Math.min(1, e.hp / e.maxHp));
+    ctx.fillStyle = 'rgba(10,14,20,0.92)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, 7, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = pct > 0.5 ? '#f87171' : pct > 0.25 ? '#fb923c' : '#ef4444';
+    if (pct > 0) ctx.fillRect(bx + 1, by + 1, Math.max(2, (bw - 2) * pct), 5);
+    // Segment ticks: remaining hits are countable, not just a shrinking bar.
+    const segments = Math.min(10, Math.max(2, Math.round(e.maxHp)));
+    ctx.fillStyle = 'rgba(10,14,20,0.85)';
+    for (let i = 1; i < segments; i++) {
+      ctx.fillRect(bx + (bw / segments) * i - 0.5, by + 1, 1, 5);
+    }
   }
 }
 
@@ -4330,11 +4489,16 @@ function drawPlayer(
     ctx.lineWidth = 9;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    // Quadratic through segment midpoints: a flowing ribbon, not a polyline.
     ctx.beginPath();
     ctx.moveTo(p.scarf[0].x, p.scarf[0].y);
-    for (let i = 1; i < p.scarf.length; i++) {
-      ctx.lineTo(p.scarf[i].x, p.scarf[i].y);
+    for (let i = 1; i < p.scarf.length - 1; i++) {
+      const mx = (p.scarf[i].x + p.scarf[i + 1].x) / 2;
+      const my = (p.scarf[i].y + p.scarf[i + 1].y) / 2;
+      ctx.quadraticCurveTo(p.scarf[i].x, p.scarf[i].y, mx, my);
     }
+    const tail = p.scarf[p.scarf.length - 1];
+    ctx.lineTo(tail.x, tail.y);
     ctx.stroke();
     ctx.strokeStyle = p.skin.scarf;
     ctx.lineWidth = 5.5;
@@ -4345,10 +4509,18 @@ function drawPlayer(
 
   // Hero readability rim in dark rain + hurt flash ring
   ctx.save();
-  ctx.strokeStyle = p.hurtPose > 0 ? 'rgba(248,113,113,0.9)' : 'rgba(125,211,252,0.34)';
-  ctx.lineWidth = p.hurtPose > 0 ? 3 : 2;
+  // Dark separation halo first so the hero pops against bright sky/props,
+  // then the coloured rim; on hurt the rim expands outward as a shock ring.
+  ctx.strokeStyle = 'rgba(5,10,16,0.38)';
+  ctx.lineWidth = 6;
   ctx.beginPath();
-  ctx.ellipse(0, 0, 23, 30, 0, Math.PI * 0.15, Math.PI * 1.55);
+  ctx.ellipse(0, 0, 22, 29, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  const hurtT = p.hurtPose > 0 ? Math.min(1, p.hurtPose / 0.4) : 0;
+  ctx.strokeStyle = hurtT > 0 ? `rgba(248,113,113,${0.35 + hurtT * 0.6})` : 'rgba(125,211,252,0.42)';
+  ctx.lineWidth = hurtT > 0 ? 3 : 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 23 + (1 - hurtT) * (hurtT > 0 ? 7 : 0), 30 + (1 - hurtT) * (hurtT > 0 ? 7 : 0), 0, Math.PI * 0.15, Math.PI * 1.55);
   ctx.stroke();
   ctx.restore();
 
@@ -4393,8 +4565,10 @@ function drawPlayer(
   }
 
   // Blink during invulnerability or dim slightly when hidden in cover
-  if (p.invuln > 0 && Math.floor(elapsed * 14) % 2 === 0 && !p.dashing) {
-    ctx.globalAlpha = 0.48;
+  if (p.invuln > 0 && !p.dashing) {
+    // Smooth pulse instead of hard blink: invulnerable, but never invisible
+    // for a whole frame while the player is trying to land a jump.
+    ctx.globalAlpha = 0.68 + Math.sin(elapsed * 20) * 0.2;
   } else if (p.hidden) {
     ctx.globalAlpha = 0.8;
   }
@@ -4438,7 +4612,8 @@ function drawPlayer(
 
   const evading = (p.evadeT || 0) > 0;
   const evadeProg = evading ? 1 - Math.max(0, Math.min(1, (p.evadeT || 0) / 0.25)) : 0;
-  const evadeRot = evading ? evadeProg * Math.PI * 2 * (p.evadeDir || p.face) : 0;
+  // Eased roll: slow tuck-in, fast through the middle, soft landing.
+  const evadeRot = evading ? easeInOut(evadeProg) * Math.PI * 2 * (p.evadeDir || p.face) : 0;
   const isFlipping = Boolean(p.flipAngle) || evading;
   const speed = Math.abs(p.vx);
   const moveDir = Math.sign(p.vx);
@@ -4446,11 +4621,97 @@ function drawPlayer(
   const runPh = p.run * 2.5 * strideDir;
   const idleBreath = p.grounded && speed <= 22 && !p.crouching ? Math.sin(elapsed * 2.8) * 1.15 : 0;
   const bob = (p.grounded && speed > 22 && !p.crouching ? Math.abs(Math.sin(runPh)) * 3.2 : 0) + idleBreath;
-  const stride = p.grounded ? Math.sin(runPh) : p.vy < 0 ? -0.65 : 0.72;
-  const legA = stride * 10;
-  const legB = -stride * 10;
   const crouchAmt = p.crouchBlend ?? (p.crouching ? 1 : 0);
   const crouchDrop = crouchAmt * 9;
+
+  // --- Fluid leg pose -------------------------------------------------------
+  // Feet/knees are posed per state and blended, instead of one fixed air
+  // stride that snapped at the jump apex. Local +x is the facing direction.
+  type LegPose = { hipX: number; hipY: number; kneeX: number; kneeY: number; footX: number; footY: number };
+  const blendLeg = (a: LegPose, b: LegPose, t: number): LegPose => ({
+    hipX: lerp(a.hipX, b.hipX, t),
+    hipY: lerp(a.hipY, b.hipY, t),
+    kneeX: lerp(a.kneeX, b.kneeX, t),
+    kneeY: lerp(a.kneeY, b.kneeY, t),
+    footX: lerp(a.footX, b.footX, t),
+    footY: lerp(a.footY, b.footY, t),
+  });
+  let frontLeg: LegPose;
+  let backLeg: LegPose;
+  if (isFlipping) {
+    // Tuck: knees pulled up/out, feet in — tightens mid-roll, opens to land.
+    const tuck = evading ? Math.sin(Math.PI * clamp01(evadeProg)) : Math.abs(Math.sin(p.flipAngle ?? 0));
+    frontLeg = { hipX: 4, hipY: 7, kneeX: lerp(8, 12, tuck), kneeY: lerp(14, 9, tuck), footX: lerp(8, 5, tuck), footY: lerp(20, 14, tuck) };
+    backLeg = { hipX: -4, hipY: 7, kneeX: lerp(-6, -11, tuck), kneeY: lerp(14, 10, tuck), footX: lerp(-6, -4, tuck), footY: lerp(20, 15, tuck) };
+  } else if (p.diving) {
+    // Legs extended and together behind the dive line.
+    frontLeg = { hipX: 4, hipY: 7, kneeX: 2, kneeY: 16, footX: 1, footY: 25 };
+    backLeg = { hipX: -4, hipY: 7, kneeX: -5, kneeY: 16, footX: -6, footY: 24 };
+  } else if (p.kicking) {
+    // Support leg planted and bent; kicking leg meets the boot/arc overlay.
+    frontLeg = { hipX: 4, hipY: 7, kneeX: 13, kneeY: 9, footX: 22, footY: 6 };
+    backLeg = { hipX: -4, hipY: 7, kneeX: -7, kneeY: 14, footX: -6, footY: 21 };
+  } else if (p.wallSliding && !p.grounded) {
+    // Both feet braced toward the wall, knees bent to absorb the slide.
+    frontLeg = { hipX: 4, hipY: 7, kneeX: 11, kneeY: 11, footX: 11, footY: 17 };
+    backLeg = { hipX: -4, hipY: 7, kneeX: 7, kneeY: 15, footX: 9, footY: 23 };
+  } else if (!p.grounded) {
+    // Rise (front knee up, back leg trailing) → apex tuck → fall scissor,
+    // blended continuously on vy so there is no pose pop at the apex.
+    const fallT = smoothstep(-260, 380, p.vy);
+    const riseFront: LegPose = { hipX: 4, hipY: 7, kneeX: 12, kneeY: 10, footX: 8, footY: 14 };
+    const riseBack: LegPose = { hipX: -4, hipY: 7, kneeX: -5, kneeY: 15, footX: -8, footY: 23 };
+    const fallFront: LegPose = { hipX: 4, hipY: 7, kneeX: 9, kneeY: 14, footX: 11, footY: 22 };
+    const fallBack: LegPose = { hipX: -4, hipY: 7, kneeX: -9, kneeY: 12, footX: -11, footY: 16 };
+    frontLeg = blendLeg(riseFront, fallFront, fallT);
+    backLeg = blendLeg(riseBack, fallBack, fallT);
+  } else if (p.skid > 0.05 && speed > 22) {
+    // Skid: front heel dug in ahead, back leg trailing, weight thrown back.
+    const skidT = clamp01(p.skid);
+    frontLeg = { hipX: 4, hipY: 7, kneeX: lerp(6, 9, skidT), kneeY: 13, footX: lerp(6, 13, skidT), footY: 21 };
+    backLeg = { hipX: -4, hipY: 7, kneeX: lerp(-5, -8, skidT), kneeY: 15, footX: lerp(-6, -12, skidT), footY: lerp(21, 18, skidT) };
+  } else if (speed > 22) {
+    // Run cycle with real foot lift: a foot rises while it swings forward
+    // (cos phase) and plants flat through the push-off half.
+    const amp = 0.45 + 0.55 * clamp01(speed / 300);
+    const swingA = Math.sin(runPh);
+    const swingB = Math.sin(runPh + Math.PI);
+    const liftA = Math.max(0, Math.cos(runPh)) * 5.5 * amp;
+    const liftB = Math.max(0, Math.cos(runPh + Math.PI)) * 5.5 * amp;
+    frontLeg = {
+      hipX: 4, hipY: 7,
+      kneeX: 4 + swingA * 7 * amp + liftA * 0.7,
+      kneeY: 14 - liftA * 0.75,
+      footX: 3 + swingA * 11 * amp,
+      footY: 21 - liftA,
+    };
+    backLeg = {
+      hipX: -4, hipY: 7,
+      kneeX: -4 + swingB * 7 * amp + liftB * 0.7,
+      kneeY: 14 - liftB * 0.75,
+      footX: -3 + swingB * 11 * amp,
+      footY: 21 - liftB,
+    };
+  } else {
+    // Idle stance: feet apart, slight knee bend, weight settled.
+    frontLeg = { hipX: 4, hipY: 7, kneeX: 7, kneeY: 14, footX: 7, footY: 21 };
+    backLeg = { hipX: -4, hipY: 7, kneeX: -6, kneeY: 14, footX: -7, footY: 21 };
+  }
+  if (crouchAmt > 0.02 && !isFlipping && !p.diving) {
+    // Blend whatever stance is active into the kneeling crouch.
+    frontLeg = blendLeg(frontLeg, { hipX: 4, hipY: 12, kneeX: 11.5, kneeY: 13.5, footX: 9, footY: 21 }, crouchAmt);
+    backLeg = blendLeg(backLeg, { hipX: -3, hipY: 12, kneeX: -8, kneeY: 19.5, footX: -13, footY: 21 }, crouchAmt);
+  }
+  // Torso lean follows momentum: into the run, back on skid, nose-down falling.
+  const bodyLean = isFlipping || p.diving
+    ? 0
+    : !p.grounded
+      ? lerp(-0.06, 0.12, smoothstep(-260, 420, p.vy))
+      : p.skid > 0.05 && speed > 22
+        ? -0.2 * clamp01(p.skid)
+        : speed > 22
+          ? 0.05 + 0.09 * clamp01(speed / 320)
+          : 0;
 
   ctx.save();
   if (p.diving) {
@@ -4461,12 +4722,15 @@ function drawPlayer(
   } else if (evading) {
     ctx.translate(0, 6);
     ctx.rotate(evadeRot);
-    ctx.scale(p.face * 0.88, 0.88);
+    const tuckScale = 0.9 - Math.sin(Math.PI * clamp01(evadeProg)) * 0.07;
+    ctx.scale(p.face * tuckScale, tuckScale);
   } else if (isFlipping) {
     ctx.rotate(p.flipAngle ?? 0);
-    ctx.scale(p.face * 0.94, 0.94);
+    const tuckScale = 0.95 - Math.abs(Math.sin(p.flipAngle ?? 0)) * 0.06;
+    ctx.scale(p.face * tuckScale, tuckScale);
   } else {
     ctx.scale(p.face * (2 - stretch), stretch);
+    if (bodyLean !== 0) ctx.rotate(bodyLean);
   }
   if (p.dashing && !evading && !p.diving) ctx.rotate(0.24);
   if (p.hurtPose > 0 && !isFlipping && !p.diving) ctx.rotate(-0.16 * Math.min(1, p.hurtPose / 0.4));
@@ -4535,35 +4799,8 @@ function drawPlayer(
     ctx.fillStyle = '#475569';
     ctx.fillRect(footX - 3, footY - 1, 4, 2);
   };
-  if (crouchAmt > 0.15 && !isFlipping) {
-    // Smoothly interpolated tactical kneeling stance
-    const fBx = -3 + legB;
-    const fAx = 3 + legA;
-    const lerp = (a: number, b: number) => a + (b - a) * crouchAmt;
-    drawLeg(
-      lerp(-4, -3),
-      lerp(7, 12),
-      lerp((-4 + fBx) * 0.5 - 1, -8),
-      lerp(14 - Math.abs(fBx + 4) * 0.16, 19.5),
-      lerp(fBx, -13),
-      21,
-      false
-    );
-    drawLeg(
-      lerp(4, 4),
-      lerp(7, 12),
-      lerp((4 + fAx) * 0.5 + 2.5, 11.5),
-      lerp(14 - Math.abs(fAx - 4) * 0.16, 13.5),
-      lerp(fAx, 9),
-      21,
-      true
-    );
-  } else {
-    const fBx = -3 + legB;
-    const fAx = 3 + legA;
-    drawLeg(-4, 7, (-4 + fBx) * 0.5 - 1, 14 - Math.abs(fBx + 4) * 0.16, fBx, 21, false);
-    drawLeg(4, 7, (4 + fAx) * 0.5 + 2.5, 14 - Math.abs(fAx - 4) * 0.16, fAx, 21, true);
-  }
+  drawLeg(backLeg.hipX, backLeg.hipY, backLeg.kneeX, backLeg.kneeY, backLeg.footX, backLeg.footY, false);
+  drawLeg(frontLeg.hipX, frontLeg.hipY, frontLeg.kneeX, frontLeg.kneeY, frontLeg.footX, frontLeg.footY, true);
 
   // Upper body shifted cleanly downward when crouching
   ctx.save();
@@ -4643,7 +4880,14 @@ function drawPlayer(
   ctx.beginPath();
   ctx.roundRect(1.5, -21 - bob, 10, 5.2, 1.5);
   ctx.fill();
-  ctx.fillStyle = p.overdriveT > 0 ? '#facc15' : p.airTime ? '#fde047' : '#38bdf8';
+  const visorCol = p.overdriveT > 0 ? '#facc15' : p.airTime ? '#fde047' : '#38bdf8';
+  // Soft visor halo (plain alpha rect — shadowBlur is too costly per frame)
+  ctx.save();
+  ctx.globalAlpha *= 0.35;
+  ctx.fillStyle = visorCol;
+  ctx.fillRect(1.2, -21.6 - bob, 11, 6.4);
+  ctx.restore();
+  ctx.fillStyle = visorCol;
   ctx.fillRect(2.8, -20 - bob, 7.6, 3.2);
   ctx.fillStyle = 'rgba(255,255,255,0.65)';
   ctx.fillRect(3.2, -19.8 - bob, 3, 1.2);

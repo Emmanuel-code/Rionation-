@@ -333,11 +333,22 @@ export default function App() {
   }, []);
 
   return (
-    <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#0d1218] select-none">
+    <div
+      className="relative w-screen h-[100dvh] overflow-hidden bg-[#0d1218] select-none"
+      data-mode={mode}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+    >
       {/* Isolated live 2D game canvas */}
       <canvas
         ref={canvasRef}
-        className={`fixed inset-0 block w-full h-full ${
+        role="img"
+        aria-label={
+          mode === 'PLAYING'
+            ? 'RIONATION game view. Move, aim and fire with the on-screen controls or keyboard and mouse.'
+            : 'RIONATION game view'
+        }
+        className={`fixed inset-0 block w-full h-full touch-none ${
           mode === 'PLAYING' && !isTouch ? 'cursor-crosshair' : 'cursor-default'
         }`}
       />
@@ -367,7 +378,19 @@ export default function App() {
         />
       )}
 
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <div
+            className="fixed inset-x-0 bottom-6 z-40 flex justify-center pointer-events-none"
+            role="status"
+            aria-live="polite"
+          >
+            <span className="hud-chip rounded-full px-4 py-1.5 text-xs font-bold tracking-wider">
+              LOADING…
+            </span>
+          </div>
+        }
+      >
         {mode === 'TITLE' && showStoryModal && (
           <StoryModal
             save={save}
@@ -526,12 +549,14 @@ export default function App() {
             <h2 className="font-display text-lg tracking-wide text-slate-100 uppercase">
               Rotate to Landscape
             </h2>
-            <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-              RIONATION is locked to landscape mode for full combat sightlines and tactical controls.
+            <p className="text-xs text-slate-300 mt-2 leading-relaxed">
+              Turn your phone sideways — RIONATION plays in landscape so you can see
+              enemies coming and reach FIRE and JUMP with both thumbs.
               {mode === 'PAUSED' ? ' Your mission is paused safely.' : ''}
             </p>
             <button
               type="button"
+              autoFocus
               onClick={handleLockLandscapeClick}
               className="game-btn-gold mt-5 w-full py-2.5 px-4 rounded-xl text-xs font-extrabold tracking-wider uppercase inline-flex items-center justify-center gap-2"
             >

@@ -315,7 +315,7 @@ export function buildCampaignLevel(levelNum: number): LevelData {
     for (let i = 0; i < 8; i++) coin(280 + i * 160, 560 - (i % 2) * 145);
 
     const archetype = biomeIndex === 0 ? 'ironjaw' : biomeIndex === 1 ? 'matriarch' : 'dreadwarden';
-    const maxHp = biomeIndex === 0 ? 52 : biomeIndex === 1 ? 74 : 98;
+    const maxHp = biomeIndex === 0 ? 52 : biomeIndex === 1 ? 64 : 88;
     const h = archetype === 'dreadwarden' ? 124 : archetype === 'matriarch' ? 102 : 108;
     const w = archetype === 'dreadwarden' ? 106 : archetype === 'matriarch' ? 98 : 96;
     const baseY = archetype === 'matriarch' ? 340 : 620 - h;
@@ -541,7 +541,7 @@ export function buildCampaignLevel(levelNum: number): LevelData {
     props.push({ kind: 'sandbag', x: 385, y: 620, w: 68, h: 34, isCover: true, coverH: 36 });
 
     if (id === 1) {
-      signs.push({ x: 155, y: 620, text: 'CROUCH TO HIDE · R RELOAD · Z ZOOM' });
+      signs.push({ x: 155, y: 620, text: 'CROUCH TO HIDE · RELOAD · AIM UP' });
       signs.push({ x: 560, y: 620, text: 'TAKE COVER BEHIND CARS!' });
       barrels.push({ x: 760, y: 572, w: 34, h: 48, hp: 2, alive: true, flash: 0, fuse: 0 });
       enemies.push(createEnemy('shambler', 705, 620, 560, 810, diff));

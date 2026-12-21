@@ -236,3 +236,279 @@
   .title-screen button { min-height: 40px !important; }
 }
 @media (max-height:500px) and (orientation:landscape){.mission-banner{max-width:430px}.mission-banner button{padding:.45rem .6rem}.mission-banner img{width:2rem;height:2rem}}
+
+/* --- Controls & hub clarity (animation/readability pass) --- */
+
+/* Instant tactile feedback on every touch button; 70ms is fast enough to
+   feel direct while still reading as a press, not a flicker. */
+.touch-zone {
+  transition: transform 70ms ease-out, filter 70ms ease-out, background-color 70ms ease-out;
+}
+.touch-zone:active {
+  filter: brightness(1.22);
+}
+.touch-zone[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px rgba(255, 213, 79, 0.85), 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+/* Hub (title) actions sit on a readable panel instead of floating over the
+   key art, with a clear primary/secondary hierarchy and 44px+ targets. */
+.hub-actions {
+  background: rgba(9, 13, 19, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 1rem;
+  padding: 0.5rem;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  max-width: min(94vw, 760px);
+}
+.hub-actions button {
+  min-height: 44px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+.title-guidance {
+  background: rgba(9, 13, 19, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* HUD chips: crisper text over bright sky without heavier panels. */
+.hud-chip {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+/* Touch devices have no hover; sticky :hover lifts look like stuck buttons. */
+@media (hover: none) {
+  .game-btn-primary:hover,
+  .game-btn-secondary:hover,
+  .game-btn-gold:hover {
+    transform: none;
+    filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .touch-zone {
+    transition: none !important;
+  }
+}
+
+/* Short landscape phones: secondary meters (surge/drone) leave the top bar
+   so health, focus, roll and ammo never wrap over the fight. Their state is
+   still on the touch buttons / power-timer chips. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .hud-meter-secondary { display: none !important; }
+  .hub-actions { padding: 0.35rem; border-radius: 0.8rem; }
+  .hub-actions button { min-height: 40px; }
+}
+
+/* ============================================================
+   Modern mobile-shooter touch HUD (PUBG-style layout, original
+   art/icons): translucent round buttons, big right-thumb SHOOT,
+   jump/crouch/roll/reload arc, bottom health bar, weapon card,
+   route minimap. Touch only — desktop HUD unchanged.
+   ============================================================ */
+.touch-hud .btn-label {
+  font-size: 8px; font-weight: 800; letter-spacing: .08em; line-height: 1;
+  text-shadow: 0 1px 2px rgba(0,0,0,.8);
+}
+.touch-hud .touch-controls { position: relative; z-index: 5; }
+
+/* --- Minimap / objective (top-left) --- */
+.touch-minimap {
+  position: fixed; z-index: 6;
+  top: max(.55rem, env(safe-area-inset-top));
+  left: max(.65rem, env(safe-area-inset-left));
+  width: 172px; padding: 7px 10px 8px; border-radius: 14px;
+  background: rgba(8,12,18,.52); border: 1px solid rgba(255,255,255,.22);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  color: #f1f5f9; box-shadow: 0 6px 18px rgba(0,0,0,.4);
+}
+.touch-minimap-head {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 10px; font-weight: 800; letter-spacing: .1em;
+}
+.touch-minimap-kills { margin-left: auto; color: #ffd54f; font-variant-numeric: tabular-nums; }
+.touch-route {
+  position: relative; height: 14px; margin: 5px 2px 3px; border-radius: 999px;
+  background: linear-gradient(90deg, rgba(56,189,248,.16), rgba(245,158,11,.16));
+  border: 1px solid rgba(255,255,255,.18); overflow: visible;
+}
+.touch-route-fill {
+  position: absolute; inset: 0 auto 0 0; border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #f59e0b); opacity: .75;
+}
+.touch-route-dot {
+  position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%;
+  transform: translate(-50%,-50%); background: #fff;
+  border: 2.5px solid #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.35);
+}
+.touch-route-flag {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-54%);
+  font-size: 10px; color: #ffd54f; text-shadow: 0 1px 2px #000;
+}
+.touch-minimap-objective {
+  font-size: 9px; font-weight: 700; letter-spacing: .04em; color: #cbd5e1;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* --- Bottom health bar (prominent, segmented) --- */
+.touch-health {
+  position: fixed; z-index: 6;
+  left: 36.5%; transform: translateX(-50%);
+  bottom: max(.9rem, env(safe-area-inset-bottom));
+  width: min(252px, 32vw);
+  display: flex; align-items: center; gap: 7px;
+  padding: 7px 11px; border-radius: 999px;
+  background: rgba(8,12,18,.55); border: 1px solid rgba(255,255,255,.22);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0,0,0,.42); color: #fff;
+}
+.touch-health-icon { width: 20px; height: 20px; color: #ff5a5a; flex: none; }
+.touch-health-main { flex: 1; min-width: 0; }
+.touch-health-track {
+  position: relative; height: 13px; border-radius: 999px; overflow: hidden;
+  background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25);
+}
+.touch-health-fill {
+  height: 100%; border-radius: 999px; transition: width 160ms ease-out;
+  background: linear-gradient(90deg, #22c55e, #a3e635);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45);
+}
+.touch-health-fill.is-low {
+  background: linear-gradient(90deg, #dc2626, #f97316);
+  animation: healthPulse 700ms ease-in-out infinite alternate;
+}
+@keyframes healthPulse { from { filter: brightness(.85); } to { filter: brightness(1.3); } }
+.touch-health-seg {
+  position: absolute; top: 0; bottom: 0; width: 2px;
+  background: rgba(8,12,18,.65); transform: translateX(-1px);
+}
+.touch-focus-track {
+  height: 4px; margin-top: 4px; border-radius: 999px; overflow: hidden;
+  background: rgba(255,255,255,.13);
+}
+.touch-focus-track > span {
+  display: block; height: 100%; background: #38bdf8; transition: width 90ms linear;
+}
+.touch-health-num { font-size: 17px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
+.touch-health-num small { font-size: 10px; color: #94a3b8; font-weight: 700; }
+
+/* --- Weapon / ammo card (tap = switch) --- */
+.touch-weapon-card {
+  position: fixed; z-index: 6;
+  right: 272px; bottom: max(.9rem, env(safe-area-inset-bottom));
+  width: 154px; padding: 7px 12px 8px; border-radius: 16px; text-align: left;
+  background: rgba(8,12,18,.55); border: 1px solid rgba(255,255,255,.22);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0,0,0,.42); color: #fff;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.touch-weapon-card:active { transform: scale(.97); }
+.touch-weapon-name { font-size: 10px; font-weight: 900; letter-spacing: .14em; }
+.touch-weapon-ammo { font-size: 24px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.touch-weapon-ammo small { font-size: 13px; color: #94a3b8; font-weight: 800; }
+.touch-weapon-ammo.is-low { color: #fb7185; }
+.touch-weapon-mag { height: 4px; border-radius: 999px; background: rgba(255,255,255,.14); overflow: hidden; }
+.touch-weapon-mag > span { display: block; height: 100%; background: #ffd54f; transition: width 120ms linear; }
+.touch-weapon-switch {
+  display: flex; align-items: center; gap: 4px; margin-top: 3px;
+  font-size: 8px; font-weight: 800; letter-spacing: .12em; color: #cbd5e1;
+}
+
+/* --- Round translucent buttons everywhere on touch --- */
+.touch-hud .touch-controls .touch-zone {
+  border-radius: 50% !important;
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.20), rgba(10,15,22,.42) 68%) !important;
+  border: 1.5px solid rgba(255,255,255,.38) !important;
+  color: #fff !important; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 6px 16px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.25) !important;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+}
+.touch-hud .touch-controls .touch-zone[aria-pressed="true"],
+.touch-hud .touch-controls .touch-zone.is-held {
+  background: radial-gradient(circle at 35% 30%, rgba(255,213,79,.75), rgba(217,119,6,.55) 72%) !important;
+  border-color: rgba(255,236,170,.95) !important; color: #1c1005 !important;
+  transform: scale(.92);
+}
+
+/* Left movement cluster */
+.touch-hud .move-pad { width: 176px !important; gap: 6px !important; }
+.touch-hud .move-pad .touch-zone { width: 56px; height: 56px; margin: 0 auto; }
+.touch-hud .move-pad .touch-zone[aria-label="Move Left"],
+.touch-hud .move-pad .touch-zone[aria-label="Move Right"] { width: 64px; height: 64px; }
+
+/* Right action arc: SHOOT big at thumb rest, jump/crouch/roll/
+   reload/frag ringed around it, weapon card handles switching. */
+.touch-hud .action-cluster {
+  position: relative; width: 262px; height: 196px; flex: none;
+}
+.touch-hud .utility-row { position: absolute; inset: 0; display: block !important; }
+.touch-hud .utility-row .touch-zone { position: absolute; width: 54px !important; height: 54px !important; }
+.touch-hud .utility-row .btn-reload { right: 118px; top: 0; }
+.touch-hud .utility-row .btn-roll   { right: 52px;  top: 6px; }
+.touch-hud .utility-row .btn-frag   { right: 0;     top: 34px; }
+.touch-hud .utility-row .btn-weapon { display: none !important; } /* weapon card switches */
+.touch-hud .primary-actions { position: absolute; inset: 0; display: block; }
+.touch-hud .touch-controls .fire-btn {
+  position: absolute; right: 6px; bottom: 34px;
+  width: 98px !important; height: 98px !important;
+  background: radial-gradient(circle at 35% 28%, rgba(255,205,90,.92), rgba(220,90,10,.78) 62%, rgba(160,40,5,.72)) !important;
+  border: 2px solid rgba(255,230,170,.85) !important;
+  box-shadow: 0 10px 26px rgba(220,90,10,.45), inset 0 2px 0 rgba(255,255,255,.4) !important;
+}
+.touch-hud .touch-controls .fire-btn .fire-label { font-size: 11px; letter-spacing: .14em; }
+.touch-hud .touch-controls .fire-btn[aria-pressed="true"] { transform: scale(.9); filter: brightness(1.25); }
+.touch-hud .jump-btn {
+  position: absolute; right: 122px; bottom: 6px;
+  width: 66px !important; height: 66px !important;
+}
+.touch-hud .crouch-btn {
+  position: absolute; right: 130px; bottom: 82px;
+  width: 56px !important; height: 56px !important;
+}
+
+/* Top strip declutter on touch: minimap + objective pill + score only */
+.touch-hud .hud-left-cluster { visibility: hidden; }
+.touch-hud .hud-center-compact { margin-top: 2px; }
+.touch-hud .hud-right-cluster .hud-chip { border-radius: 999px; }
+.touch-hud .hud-right-cluster > div:first-child > button {
+  border-radius: 50% !important; width: 40px; height: 40px;
+  background: rgba(8,12,18,.52); border: 1px solid rgba(255,255,255,.22);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.touch-hud .mission-banner { max-width: 400px; }
+
+/* Short landscape phones: scale clusters, keep thumbs clear */
+@media (max-height: 430px) and (orientation: landscape) {
+  .touch-hud .action-cluster { width: 238px; height: 178px; }
+  .touch-hud .touch-controls .fire-btn { width: 88px !important; height: 88px !important; bottom: 28px; }
+  .touch-hud .jump-btn { width: 60px !important; height: 60px !important; right: 110px; }
+  .touch-hud .crouch-btn { width: 50px !important; height: 50px !important; right: 116px; bottom: 74px; }
+  .touch-hud .utility-row .touch-zone { width: 48px !important; height: 48px !important; }
+  .touch-hud .utility-row .btn-reload { right: 106px; }
+  .touch-hud .utility-row .btn-roll { right: 46px; }
+  .touch-hud .move-pad { width: 158px !important; }
+  .touch-hud .move-pad .touch-zone { width: 50px; height: 50px; }
+  .touch-hud .move-pad .touch-zone[aria-label="Move Left"],
+  .touch-hud .move-pad .touch-zone[aria-label="Move Right"] { width: 58px; height: 58px; }
+  .touch-weapon-card { right: 248px; width: 140px; }
+  .touch-health { width: min(228px, 30vw); }
+  .touch-minimap { width: 156px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .touch-health-fill.is-low { animation: none !important; }
+}
+
+.touch-hud .touch-hide { display: none !important; }
+.touch-hud .utility-row .btn-reload { top: 0; }
+.touch-hud .utility-row .btn-roll { top: 0; }
+.touch-hud .utility-row .btn-frag { top: 14px; right: 2px; }
+@media (max-width: 760px) and (orientation: landscape) {
+  .touch-health { left: 35%; width: 196px; padding: 6px 9px; }
+  .touch-weapon-card { right: 244px; width: 128px; }
+  .touch-minimap { width: 146px; }
+}

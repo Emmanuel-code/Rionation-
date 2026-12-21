@@ -131,6 +131,32 @@ export class GameEngine {
   private speedLineT = 0;
   private coverHoldTime = 0;
   private bossPatternStep = 0;
+  // Squad AI overlay state (cover/peek/pinned/flank), keyed by enemy id.
+  private enemyAi = new Map<
+    number,
+    {
+      mode: 'advance' | 'cover' | 'peek' | 'pinned' | 'flank';
+      t: number;
+      baseSpeed: number;
+      targetX: number | null;
+      coverKey: number | null;
+      flankSide: number;
+      flankDoneUntil: number;
+      ducking: boolean;
+    }
+  >();
+  // Contra-style pressure-wave director (campaign only).
+  private pressureGateX = Number.POSITIVE_INFINITY;
+  private pressureWaves = 0;
+  private pressureRetryT = 0;
+  private pressurePending: Array<{ type: EnemyType; side: number; delay: number }> = [];
+  // Boss pattern bookkeeping: locked facing + staggered volley + punish window.
+  private bossLockDir = 1;
+  private bossLockY = 0;
+  private bossVolleyLeft = 0;
+  private bossVolleyCd = 0;
+  private bossRecoveryT = 0;
+  private bossPendingLeapT = 0;
   private activePerks: FieldPerkId[] = [];
   private perkChoices: FieldPerkDef[] | null = null;
   private firstHostagePerkGiven = false;
@@ -1476,6 +1502,16 @@ export class GameEngine {
     this.speedLineT = 0;
     this.coverHoldTime = 0;
     this.bossPatternStep = 0;
+    this.enemyAi.clear();
+    this.pressureWaves = 0;
+    this.pressureRetryT = 0;
+    this.pressurePending = [];
+    this.pressureGateX = this.level.spawn.x + 780;
+    this.bossLockDir = 1;
+    this.bossVolleyLeft = 0;
+    this.bossVolleyCd = 0;
+    this.bossRecoveryT = 0;
+    this.bossPendingLeapT = 0;
     this.activePerks = [];
     this.perkChoices = null;
     this.firstHostagePerkGiven = false;
@@ -2132,6 +2168,122 @@ export class GameEngine {
 
   private getActiveLockdown() {
     return this.level.ambushZones.find((az) => az.active && !az.cleared) || null;
+  }
+
+  // --- Contra pressure waves -------------------------------------------------
+  // Forward-progress gates queue small, telegraphed reinforcement patterns so
+  // pushing ahead always meets fresh pressure, while caps/mercy rules keep it
+  // fair: never during lockdown/boss/custom/survival, never near the exit,
+  // deferred while the screen is already crowded, one slot fewer at 1 HP.
+  private updatePressureWaves(dt: number) {
+    const L = this.level;
+    const p = this.player;
+    if (L.isSurvival || L.isCustom || L.bossLevel || p.dead) return;
+    const px = p.x + p.w / 2;
+
+    // Deliver queued slots on their stagger timers.
+    if (this.pressurePending.length > 0) {
+      const ready = this.pressurePending.filter((slot) => (slot.delay -= dt) <= 0);
+      this.pressurePending = this.pressurePending.filter((slot) => slot.delay > 0);
+      for (const slot of ready) this.spawnPressureEnemy(slot.type, slot.side);
+    }
+
+    if (this.pressureWaves >= 4 || px < this.pressureGateX) return;
+    if (px > L.exit - 620) return;
+    this.pressureRetryT -= dt;
+    if (this.pressureRetryT > 0) return;
+    const crowded =
+      this.getActiveLockdown() !== null ||
+      L.enemies.filter((e) => e.alive && Math.abs(e.x - px) < 640).length > 6;
+    if (crowded) {
+      this.pressureRetryT = 2.5;
+      return;
+    }
+
+    const early = L.id <= 2;
+    const patterns: Array<Array<{ type: EnemyType; side: number; delay: number }>> = [
+      // Pincer: rusher behind, trooper + flyer ahead.
+      [
+        { type: 'sprinter', side: -1, delay: 0 },
+        { type: 'shambler', side: 1, delay: 0.55 },
+        { type: 'flyer', side: 1, delay: 1.1 },
+      ],
+      // Rush: staggered sprinters, last one cuts off retreat.
+      [
+        { type: 'sprinter', side: 1, delay: 0 },
+        { type: 'sprinter', side: 1, delay: 0.45 },
+        { type: 'sprinter', side: -1, delay: 0.95 },
+      ],
+      // High-low: flyer overhead, armored front, arcing support.
+      [
+        { type: 'flyer', side: -1, delay: 0 },
+        { type: early ? 'shambler' : 'shield', side: 1, delay: 0.6 },
+        { type: 'spitter', side: 1, delay: 1.15 },
+      ],
+      // Crossfire: jumper behind, mortar flushes cover, shield holds front.
+      [
+        { type: 'jumper', side: -1, delay: 0 },
+        { type: early ? 'spitter' : 'grenadier', side: 1, delay: 0.7 },
+        { type: early ? 'shambler' : 'shield', side: -1, delay: 1.25 },
+      ],
+    ];
+    let slots = patterns[this.pressureWaves % patterns.length];
+    if (p.health <= 1) slots = slots.slice(0, -1);
+    // 0.85s warning beat before the first slot lands, bursts mark both edges.
+    this.pressurePending = slots.map((slot) => ({ ...slot, delay: slot.delay + 0.85 }));
+    this.pressureWaves++;
+    this.pressureGateX = px + 720;
+    this.showToast('REINFORCEMENTS INBOUND!', 1500);
+    audio.bossWarning();
+    for (const side of [-1, 1]) {
+      this.spawnBurst(px + side * 520, p.y - 30, '#ef4444', 10, 'spark', 190);
+      this.spawnFloat(px + side * 520, p.y - 62, side < 0 ? '◀ INBOUND' : 'INBOUND ▶', '#f87171', 0.95);
+    }
+  }
+
+  private spawnPressureEnemy(type: EnemyType, side: number) {
+    const L = this.level;
+    const p = this.player;
+    const px = p.x + p.w / 2;
+    const wantX = Math.max(48, Math.min(L.width - 88, px + side * 545));
+    const diff = L.id / TOTAL_LEVELS;
+    let spawnType = type;
+    let sx = wantX;
+    let sy = p.y + p.h;
+    let patLeft = Math.max(24, sx - 430);
+    let patRight = Math.min(L.width - 24, sx + 430);
+    if (type !== 'flyer') {
+      // Land ground troops on a real platform near the player's height;
+      // if the edge is a pit/cliff, convert the slot to a flyer instead.
+      const grounds = L.platforms.filter(
+        (pl) =>
+          (pl.type === 'earth' || pl.type === 'stone') &&
+          pl.w >= 110 &&
+          pl.y >= p.y + p.h - 280 &&
+          pl.y <= p.y + p.h + 190
+      );
+      const chosen =
+        grounds.find((pl) => wantX >= pl.x + 14 && wantX <= pl.x + pl.w - 54) ||
+        grounds.sort((a, b) => Math.abs(a.x + a.w / 2 - wantX) - Math.abs(b.x + b.w / 2 - wantX))[0];
+      if (!chosen || Math.abs(chosen.x + chosen.w / 2 - wantX) > 460) {
+        spawnType = 'flyer';
+        sy = p.y + p.h - 40;
+      } else {
+        sx = Math.max(chosen.x + 16, Math.min(chosen.x + chosen.w - 56, wantX));
+        sy = chosen.y;
+        patLeft = Math.max(24, chosen.x + 8);
+        patRight = Math.min(L.width - 24, chosen.x + chosen.w - 8);
+      }
+    } else {
+      sy = p.y + p.h - 40;
+    }
+    // spawnedByBoss=true: pressure troops give score/kills but no drop farming.
+    const e = createEnemy(spawnType, sx, sy, patLeft, patRight, diff, true);
+    e.dir = px >= sx ? 1 : -1;
+    e.attackCd = Math.max(e.attackCd, 0.95); // readable entry, no instant shots
+    e.alertT = 2.2;
+    L.enemies.push(e);
+    this.spawnBurst(sx + e.w / 2, e.y + e.h / 2, '#ef4444', 12, 'spark', 220);
   }
 
   private spawnLockdownWave(az: LevelData['ambushZones'][number], waveNum: number) {
@@ -5273,6 +5425,7 @@ export class GameEngine {
   }
 
   private updateEnemies(dt: number, oldPlayerBottom: number) {
+    this.updatePressureWaves(dt);
     const p = this.player;
     const px = p.x + p.w / 2;
     const py = p.y + (this.isCrouching() ? 32 : 22);
@@ -5294,21 +5447,30 @@ export class GameEngine {
       walker: { range: 450, maxDy: 280 },
     };
 
-    // Deterministic Squad Coordinator: assign flankers when player camps in cover
-    const playerCampingCover = this.coverHoldTime > 1.3;
+    // Deterministic Squad Coordinator: when the player settles into cover,
+    // one trooper suppresses the cover while flankers swing behind it.
+    const playerCampingCover = this.coverHoldTime > 0.7;
     const flankCandidates = this.level.enemies
       .filter(
         (en) =>
           en.alive &&
           (en.type === 'shambler' || en.type === 'shield' || en.type === 'sprinter' || en.type === 'brute') &&
-          Math.abs(en.x - px) < 480 &&
-          Math.abs(en.y - py) < 160
+          Math.abs(en.x - px) < 520 &&
+          Math.abs(en.y - py) < 170
       )
       .sort((a, b) => Math.abs(a.x - px) - Math.abs(b.x - px));
-    const flankerIds = new Set(playerCampingCover ? flankCandidates.slice(0, 2).map((en) => en.id) : []);
+    const flankCount = this.coverHoldTime > 2.4 ? 2 : playerCampingCover ? 1 : 0;
+    const flankerIds = new Set(flankCandidates.slice(0, flankCount).map((en) => en.id));
+    const suppressor =
+      this.coverHoldTime > 0.45
+        ? flankCandidates.find((en) => !flankerIds.has(en.id) && en.type !== 'sprinter')
+        : undefined;
 
     for (const e of this.level.enemies) {
-      if (!e.alive) continue;
+      if (!e.alive) {
+        this.enemyAi.delete(e.id);
+        continue;
+      }
       e.flash = Math.max(0, e.flash - dt);
       if (e.crouchT && e.crouchT > 0) e.crouchT = Math.max(0, e.crouchT - dt);
       if (e.alertT && e.alertT > 0) e.alertT = Math.max(0, e.alertT - dt);
@@ -5317,7 +5479,12 @@ export class GameEngine {
       if (flankerIds.has(e.id)) {
         e.squadRole = 'flank';
         if (prevRole !== 'flank') e.flankCallT = 1.65;
-      } else if (e.type === 'grenadier' || e.type === 'sniper' || e.type === 'walker') {
+      } else if (
+        e.type === 'grenadier' ||
+        e.type === 'sniper' ||
+        e.type === 'walker' ||
+        (suppressor !== undefined && e.id === suppressor.id)
+      ) {
         e.squadRole = 'suppress';
       } else {
         e.squadRole = 'hold';
@@ -5379,7 +5546,14 @@ export class GameEngine {
         (!p.hidden || dist < 110) &&
         (!smokeHidden || dist < 85) &&
         (e.type === 'grenadier' || this.hasClearLOS(ex, ey, px, py, true));
-      const canSeePlayer = inRange && hasLOS;
+      const suppressingPlayerCover =
+        e.squadRole === 'suppress' &&
+        (e.type === 'shambler' || e.type === 'shield') &&
+        p.inCover &&
+        inRange &&
+        absDx > 150 &&
+        this.hasClearLOS(ex, ey, px, py, false);
+      const canSeePlayer = inRange && (hasLOS || suppressingPlayerCover);
       // Squad Alert Comms: sighting the player notifies nearby squadmates deterministically
       if (canSeePlayer && (e.alertT || 0) <= 0.1) {
         e.alertT = 1.4;
@@ -5400,6 +5574,190 @@ export class GameEngine {
         e.dir = Math.sign(dx || e.dir);
       } else if (this.level.isSurvival && e.type !== 'sniper' && !canSeePlayer && absDx > 210 && e.windup <= 0) {
         e.dir = Math.sign(dx || e.dir);
+      }
+
+      // --- Squad AI overlay: cover / peek / pinned / flank ------------------
+      // Ground shooters cycle duck-behind-cover -> peek-and-fire with
+      // id-staggered timing so a squad never pops up in sync. Player fire
+      // toward them pins half the squad (suppression), a player reload
+      // shortens their duck, and flankers run to a waypoint behind the
+      // player's cover instead of charging straight at it.
+      let ai = this.enemyAi.get(e.id);
+      if (!ai) {
+        ai = {
+          mode: 'advance',
+          t: 0,
+          baseSpeed: e.speed,
+          targetX: null,
+          coverKey: null,
+          flankSide: 1,
+          flankDoneUntil: 0,
+          ducking: false,
+        };
+        this.enemyAi.set(e.id, ai);
+      }
+      const prevAiMode = ai.mode;
+      const stagger = (e.id % 4) * 0.17;
+      const coverUsers =
+        e.type === 'shambler' || e.type === 'shield' || e.type === 'sniper' ||
+        e.type === 'spitter' || e.type === 'brute';
+      const playerFiringAt =
+        this.isShootHeld() &&
+        Math.sign(ex - px) === (Math.cos(p.aimAngle) >= 0 ? 1 : -1) &&
+        absDy < 130 &&
+        absDx < 460;
+      ai.t -= dt;
+
+      const findCoverProp = () => {
+        if (!this.level.props) return null;
+        let best: (typeof this.level.props)[number] | null = null;
+        let bestScore = Number.POSITIVE_INFINITY;
+        for (const pr of this.level.props) {
+          if (pr.isCover === false || pr.broken) continue;
+          if (Math.abs(pr.y - (e.y + e.h)) > 26) continue;
+          const propCx = pr.x + pr.w / 2;
+          const distToProp = Math.abs(propCx - ex);
+          if (distToProp > 300) continue;
+          const between = (propCx - ex) * (px - propCx) > 0;
+          const users = [...this.enemyAi.values()].filter(
+            (other) => other !== ai && other.coverKey === pr.x
+          ).length;
+          if (users >= 2) continue;
+          const score = distToProp + (between ? 0 : 110);
+          if (score < bestScore) {
+            bestScore = score;
+            best = pr;
+          }
+        }
+        return best;
+      };
+      const claimedProp =
+        ai.coverKey !== null
+          ? this.level.props?.find((pr) => pr.x === ai.coverKey && !pr.broken) ?? null
+          : null;
+      if (ai.coverKey !== null && !claimedProp && (ai.mode === 'cover' || ai.mode === 'peek')) {
+        ai.mode = 'advance'; // cover shot out from under them: fall back to advancing
+        ai.coverKey = null;
+        ai.targetX = null;
+      }
+
+      if (isSuppressed && coverUsers) {
+        ai.mode = 'pinned';
+        ai.t = Math.max(ai.t, 0.3);
+      } else if (ai.mode === 'pinned') {
+        ai.mode = ai.coverKey !== null ? 'peek' : 'advance';
+        ai.t = 0.85 + stagger * 0.5;
+        if (ai.mode === 'peek') e.attackCd = Math.min(e.attackCd, 0.08);
+      } else if (e.squadRole === 'flank' && this.elapsed >= ai.flankDoneUntil) {
+        if (prevAiMode !== 'flank') {
+          const flankIndex = [...flankerIds].indexOf(e.id);
+          ai.flankSide = flankIndex <= 0 ? -p.face : p.face;
+          ai.coverKey = null;
+          this.spawnFloat(ex, e.y - 26, 'FLANKING!', '#fbbf24', 0.95);
+        }
+        ai.mode = 'flank';
+        ai.targetX = px + ai.flankSide * 165;
+        const arrived =
+          Math.abs(ex - ai.targetX) < 38 ||
+          (Math.sign(ex - px) === ai.flankSide && absDx < 185);
+        if (arrived) {
+          ai.flankDoneUntil = this.elapsed + 4.5;
+          ai.mode = 'peek';
+          ai.t = 1.0;
+          ai.targetX = null;
+          e.attackCd = Math.min(e.attackCd, 0.1);
+        }
+      } else if (ai.mode === 'flank') {
+        ai.mode = 'advance'; // player left cover: flank called off
+        ai.targetX = null;
+      }
+
+      if (ai.mode === 'advance' && coverUsers && e.squadRole !== 'suppress' && isAlerted && absDx > 170 && absDx < 540) {
+        const prop = findCoverProp();
+        if (prop) {
+          ai.mode = 'cover';
+          ai.ducking = false;
+          ai.t = 2.4;
+          ai.coverKey = prop.x;
+        }
+      }
+      if ((ai.mode === 'cover' || ai.mode === 'peek') && claimedProp) {
+        const propCx = claimedProp.x + claimedProp.w / 2;
+        const farSideX = px < propCx ? claimedProp.x + claimedProp.w + 4 : claimedProp.x - e.w - 4;
+        const peekX = px < propCx ? claimedProp.x - e.w * 0.3 : claimedProp.x + claimedProp.w - e.w * 0.7;
+        if (ai.mode === 'cover') {
+          ai.targetX = farSideX;
+          if (!ai.ducking && (Math.abs(e.x - farSideX) < 16 || ai.t <= 0)) {
+            ai.ducking = true;
+            ai.t = 0.8 + stagger;
+          }
+          if (ai.ducking) {
+            e.crouchT = Math.max(e.crouchT || 0, 0.18);
+            if (e.windup <= 0) e.attackCd = Math.max(e.attackCd, 0.14);
+            if (playerReloading) ai.t = Math.min(ai.t, 0.22); // pop out on the reload
+            if (ai.t <= 0) {
+              ai.mode = 'peek';
+              ai.t = 0.95 + stagger * 0.5;
+              e.crouchT = 0;
+              e.attackCd = Math.min(e.attackCd, 0.06);
+            }
+          }
+        } else {
+          ai.targetX = peekX;
+          if (playerFiringAt) ai.t = Math.min(ai.t, 0.34); // duck back under fire
+          if (ai.t <= 0) {
+            ai.mode = 'cover';
+            ai.ducking = true;
+            ai.t = 0.85 + stagger;
+          }
+        }
+      }
+      if (ai.mode === 'pinned') {
+        e.crouchT = Math.max(e.crouchT || 0, 0.18);
+        ai.targetX = null;
+      }
+      if (ai.mode === 'peek' && !claimedProp && ai.t <= 0) {
+        ai.mode = 'advance'; // post-flank engage window over
+        ai.targetX = null;
+      }
+      // Suppression without cover: sustained player fire delays half the
+      // squad's return fire (the other half keeps shooting, by id parity).
+      if (
+        ai.mode === 'advance' && playerFiringAt && e.windup <= 0 && coverUsers && e.id % 2 === 0
+      ) {
+        e.crouchT = Math.max(e.crouchT || 0, 0.2);
+        e.attackCd += dt * 0.55;
+      }
+
+      // Flank/cover targets may sit outside the authored patrol: widen the
+      // patrol to the platform the enemy is actually standing on.
+      if (ai.mode === 'flank' || ai.mode === 'cover' || ai.mode === 'peek') {
+        const floor = this.level.platforms.find(
+          (pl) =>
+            (pl.type === 'earth' || pl.type === 'stone') &&
+            ex > pl.x && ex < pl.x + pl.w &&
+            Math.abs(pl.y - (e.y + e.h)) < 30
+        );
+        if (floor) {
+          e.left = Math.min(e.left, floor.x + 8);
+          e.right = Math.max(e.right, floor.x + floor.w - 8);
+        }
+      }
+      const aiTargetActive = ai.targetX !== null && ai.mode !== 'advance' && ai.mode !== 'pinned';
+      const aiMoveDir =
+        aiTargetActive && Math.abs(ai.targetX! + e.w / 2 - ex) > 10
+          ? Math.sign(ai.targetX! + e.w / 2 - ex)
+          : 0;
+      const aiSpeedMult =
+        ai.mode === 'flank' ? 1.42 :
+        ai.mode === 'pinned' ? 0.2 :
+        ai.mode === 'cover' && !ai.ducking ? 1.22 :
+        ai.mode === 'peek' ? 0.6 : 1;
+      e.speed = ai.baseSpeed * aiSpeedMult;
+      if (e.type === 'sprinter' && ai.mode === 'flank' && aiMoveDir !== 0) e.dir = aiMoveDir;
+      // Snipers (speed 0) step between duck and peek spots directly.
+      if (e.type === 'sniper' && aiTargetActive && aiMoveDir !== 0) {
+        e.x = Math.max(e.left, Math.min(e.right - e.w, e.x + aiMoveDir * 58 * dt));
       }
 
       if (e.type === 'flyer') {
@@ -5491,7 +5849,8 @@ export class GameEngine {
           e.attackCd = Math.max(e.attackCd, 0.45);
         }
       } else if (e.type === 'sprinter') {
-        if (canSeePlayer && e.attackCd <= 0) {
+        if (ai.mode === 'flank') e.attackCd = Math.max(e.attackCd, 0.3);
+        if (canSeePlayer && e.attackCd <= 0 && ai.mode !== 'flank') {
           e.dir = Math.sign(dx || 1);
           e.windup = 0.24;
           e.attackCd = 1.75;
@@ -5588,7 +5947,9 @@ export class GameEngine {
         }
       } else if (e.type === 'shield') {
         if (canSeePlayer) e.dir = Math.sign(dx || e.dir);
-        if (canSeePlayer && absDx > 72) {
+        if (aiTargetActive) {
+          e.x += (e.speed * 1.18 * aiMoveDir + e.knockVx) * dt;
+        } else if (canSeePlayer && absDx > 72) {
           e.x += (e.speed * 1.18 * reloadAggroBoost * e.dir + e.knockVx) * dt;
         } else {
           e.x += (e.speed * e.dir + e.knockVx) * dt;
@@ -5619,7 +5980,8 @@ export class GameEngine {
                 hostile: true,
               });
               audio.shoot('pistol');
-              e.attackCd = 2.1;
+              // Suppressor keeps a tighter covering rhythm while flankers move.
+              e.attackCd = e.squadRole === 'suppress' ? 1.45 : 2.1;
             }
           }
         } else if (canSeePlayer && e.attackCd <= 0) {
@@ -5696,7 +6058,8 @@ export class GameEngine {
                   hostile: true,
                 });
                 audio.shoot('pistol');
-                e.attackCd = e.type === 'brute' ? 1.85 : 2.15;
+                e.attackCd =
+                  e.squadRole === 'suppress' ? 1.35 : e.type === 'brute' ? 1.85 : 2.15;
               }
             }
           } else if (canSeePlayer && absDx > 105 && e.attackCd <= 0) {
@@ -5705,15 +6068,17 @@ export class GameEngine {
             e.attackCd = Math.max(e.attackCd, 0.45);
           }
         }
-        const isFlanker = e.squadRole === 'flank';
+        const isFlanker = ai.mode === 'flank';
         const holdRange = isFlanker ? 56 : e.type === 'brute' ? 140 : 195;
         const duckPause = e.windup > 0 ? 0.15 : e.crouchT && e.crouchT > 0 ? 0.32 : 1;
-        if (isAlerted && absDx <= holdRange && !isFlanker) {
+        if (aiTargetActive) {
+          // Seek cover / step to peek spot / run the flank waypoint.
+          e.x += (e.speed * aiMoveDir * duckPause + e.knockVx) * dt;
+        } else if (isAlerted && absDx <= holdRange && !isFlanker) {
           // Hold firing line instead of randomly wandering past the player
           e.x += e.knockVx * dt;
         } else {
-          const flankMult = isFlanker ? 1.48 : 1;
-          e.x += (e.speed * e.dir * reloadAggroBoost * duckPause * flankMult + e.knockVx) * dt;
+          e.x += (e.speed * e.dir * reloadAggroBoost * duckPause + e.knockVx) * dt;
         }
         if (e.x <= e.left) { e.x = e.left; if (!isAlerted) e.dir = 1; }
         if (e.x + e.w >= e.right) { e.x = e.right - e.w; if (!isAlerted) e.dir = -1; }
@@ -5772,14 +6137,51 @@ export class GameEngine {
     }
   }
 
+  // Deterministic per-archetype, per-phase pattern rotations. The sequence is
+  // announced on phase change and every move opens with a locked-direction
+  // tell, so fights are learned rather than reacted to blindly.
+  private bossPatternSequence(
+    archetype: 'ironjaw' | 'matriarch' | 'dreadwarden',
+    phase: number
+  ): string[] {
+    const table: Record<string, string[][]> = {
+      ironjaw: [
+        ['charge', 'volley', 'leap'],
+        ['volley', 'charge', 'leap', 'charge'],
+        ['charge', 'leap', 'volley', 'leap'],
+      ],
+      dreadwarden: [
+        ['volley', 'charge', 'leap'],
+        ['charge', 'volley', 'leap', 'volley'],
+        ['charge', 'summon', 'leap', 'volley'],
+      ],
+      matriarch: [
+        ['fan', 'summon', 'fan'],
+        ['fan', 'swoop', 'summon'],
+        ['swoop', 'fan', 'summon', 'fan'],
+      ],
+    };
+    return table[archetype][Math.max(0, Math.min(2, phase - 1))];
+  }
+
   private updateBoss(dt: number, oldPlayerBottom: number) {
     const b = this.level.boss;
     const p = this.player;
     if (!b || !b.alive) return;
+    const isMatriarch = b.archetype === 'matriarch';
+    const moveLabels: Record<string, string> = {
+      charge: 'CHARGE',
+      volley: 'VOLLEY',
+      leap: 'SLAM',
+      summon: 'SUMMON',
+      fan: 'FAN',
+      swoop: 'SWOOP',
+    };
 
     b.flash = Math.max(0, b.flash - dt);
     if (b.phaseFlashT && b.phaseFlashT > 0) b.phaseFlashT = Math.max(0, b.phaseFlashT - dt);
     if (b.slamWarnT && b.slamWarnT > 0) b.slamWarnT = Math.max(0, b.slamWarnT - dt);
+    this.bossRecoveryT = Math.max(0, this.bossRecoveryT - dt);
     b.timer -= dt;
     if (b.burnT > 0) {
       b.burnT -= dt;
@@ -5811,6 +6213,18 @@ export class GameEngine {
       audio.bossRoar();
       this.slowmo = 0.5;
       this.shake = 14;
+      // Fair reset: roar clears boss bullets, pattern restarts at the new
+      // phase's first move, and the rotation is announced in the toast.
+      this.bullets = this.bullets.filter((bl) => !bl.fromBoss);
+      b.state = 'stalk';
+      b.vx = 0;
+      b.timer = 1.05;
+      this.bossPatternStep = 0;
+      this.bossRecoveryT = 0;
+      this.bossPendingLeapT = 0;
+      this.bossVolleyLeft = 0;
+      b.slamWarnT = 0;
+      for (const pt of b.parts || []) pt.cooldown = Math.max(pt.cooldown, 1.2);
       this.spawnStarburst(b.x + b.w * 0.5, b.y + b.h * 0.5, 58, '#fb923c', '#ffffff', 10);
       this.spawnDebris(b.x + b.w * 0.5, b.y + b.h * 0.5, 10, 'metal', 340);
       this.particles.push({
@@ -5824,18 +6238,38 @@ export class GameEngine {
         color: '#fb923c',
         shape: 'ring',
       });
-      this.showToast(`${b.name} · PHASE ${newPhase}!`, 2200);
+      const seq = this.bossPatternSequence(b.archetype, newPhase)
+        .map((m) => moveLabels[m])
+        .join(' → ');
+      this.spawnFloat(b.x + b.w / 2, b.y - 30, `PHASE ${newPhase}!`, '#facc15', 1.3);
+      this.showToast(`${b.name} · PHASE ${newPhase} · ${seq}`, 2600);
     }
 
     const pcx = p.x + 16;
     const bcx = b.x + b.w / 2;
-    b.dir = pcx < bcx ? -1 : 1;
+    // Facing only tracks the player while stalking; tells lock direction so
+    // crossing under the boss never flips a charge/volley mid-windup.
+    if (b.state === 'stalk' && this.bossPendingLeapT <= 0) {
+      b.dir = pcx < bcx ? -1 : 1;
+    } else if (b.state === 'windup_charge' || b.state === 'charge' || b.state === 'windup_spit') {
+      b.dir = this.bossLockDir;
+    }
 
-    // Independent multi-part destructible weapon pods!
+    // Weapon pods hold fire during tells, volleys and recovery so the main
+    // pattern stays readable instead of dissolving into bullet soup.
+    const podsHold =
+      b.state === 'windup_charge' ||
+      b.state === 'windup_spit' ||
+      b.state === 'spit' ||
+      b.state === 'summon' ||
+      this.bossRecoveryT > 0 ||
+      this.bossPendingLeapT > 0 ||
+      (b.phaseFlashT || 0) > 0;
     if (b.parts) {
       for (const pt of b.parts) {
         if (!pt.alive) continue;
         pt.flash = Math.max(0, pt.flash - dt);
+        if (podsHold) continue;
         pt.cooldown -= dt;
         if (pt.cooldown <= 0) {
           const px = b.x + pt.offsetX + pt.w / 2;
@@ -5904,16 +6338,119 @@ export class GameEngine {
       }
     }
 
-    if (b.archetype === 'matriarch') {
-      // Hovering swoop & summon pattern
-      b.x += (b.dir * (95 + b.phase * 25)) * dt;
-      b.y = b.baseY + Math.sin(this.elapsed * 2.2) * 58;
+    const tell = (label: string, color = '#f87171') =>
+      this.spawnFloat(bcx, b.y - 26, label, color, 1.12);
+    const startRecovery = (dur: number) => {
+      b.state = 'stalk';
+      b.vx = 0;
+      this.bossRecoveryT = dur;
+      b.timer = dur + (1.05 - b.phase * 0.13);
+      if (dur >= 0.85) tell('RECOVERING!', '#facc15');
+    };
+    const aliveAdds = () => this.level.enemies.filter((e) => e.alive).length;
+    const startNextPattern = () => {
+      const seq = this.bossPatternSequence(b.archetype, b.phase);
+      let move = seq[this.bossPatternStep % seq.length];
+      this.bossPatternStep++;
+      if (move === 'summon' && aliveAdds() >= b.phase + 1) {
+        move = isMatriarch ? 'fan' : 'volley'; // no dead turn when adds are capped
+      }
+      this.bossLockDir = pcx < bcx ? -1 : 1;
+      b.dir = this.bossLockDir;
+      if (move === 'charge' || move === 'swoop') {
+        b.state = 'windup_charge';
+        b.timer = 0.62 - (b.phase - 1) * 0.07;
+        b.vx = 0;
+        this.bossLockY = p.y + p.h / 2;
+        tell(move === 'swoop' ? 'SWOOP!' : 'CHARGE!');
+        audio.bossWarning();
+      } else if (move === 'leap') {
+        // Slam target locks to where the player stands at the tell; the
+        // floor band shows the exact landing spot for the whole arc.
+        this.bossPendingLeapT = 0.55;
+        b.telegraphX = Math.max(220, Math.min(1680, pcx));
+        b.slamWarnT = 0.55 + 0.89;
+        b.vx = 0;
+        tell('SLAM!');
+        audio.bossWarning();
+      } else if (move === 'summon') {
+        b.state = 'summon';
+        b.timer = 0.7;
+        b.vx = 0;
+        tell('SUMMON!', '#c084fc');
+      } else {
+        b.state = 'windup_spit';
+        b.timer = 0.52 - (b.phase - 1) * 0.05;
+        b.vx = 0;
+        tell(move === 'fan' ? 'FAN!' : 'VOLLEY!', '#fb923c');
+      }
+    };
+
+    if (b.state === 'stalk') {
+      if (this.bossPendingLeapT > 0) {
+        b.vx = 0;
+        this.bossPendingLeapT -= dt;
+        if (this.bossPendingLeapT <= 0) {
+          b.state = 'leap';
+          b.vy = -780;
+          // Airtime at this gravity is ~0.886s: land on the telegraphed spot.
+          b.vx = Math.max(-430, Math.min(430, ((b.telegraphX ?? bcx) - bcx) / 0.886));
+          b.grounded = false;
+          audio.bossRoar();
+        }
+      } else if (this.bossRecoveryT > 0) {
+        b.vx = 0;
+      } else if (isMatriarch) {
+        // Hover at standoff range instead of ramming the player into a wall.
+        const side = bcx >= pcx ? 1 : -1;
+        const anchorX = Math.max(190, Math.min(1710 - b.w, pcx + side * 360 - b.w / 2));
+        const step = (125 + b.phase * 28) * dt;
+        b.x += Math.max(-step, Math.min(step, anchorX - b.x));
+        b.vx = 0;
+      } else {
+        b.vx = b.dir * (70 + b.phase * 22);
+      }
+      if (b.timer <= 0 && this.bossRecoveryT <= 0 && this.bossPendingLeapT <= 0) {
+        startNextPattern();
+      }
+    } else if (b.state === 'windup_charge') {
+      b.vx = 0;
       if (b.timer <= 0) {
-        this.bossPatternStep = (this.bossPatternStep + 1) % 3;
-        if (this.bossPatternStep !== 2) {
-          const shots = 2 + b.phase;
+        b.state = 'charge';
+        b.timer = isMatriarch ? 0.85 : 0.75;
+        b.vx = this.bossLockDir * (isMatriarch ? 430 + b.phase * 45 : 380 + b.phase * 55);
+        audio.bossRoar();
+      }
+    } else if (b.state === 'charge') {
+      if (isMatriarch) {
+        const targetY = Math.max(150, Math.min(560, this.bossLockY - b.h / 2));
+        const step = 540 * dt;
+        b.y += Math.max(-step, Math.min(step, targetY - b.y));
+      }
+      if (b.timer <= 0) startRecovery(0.9);
+    } else if (b.state === 'windup_spit') {
+      b.vx = 0;
+      if (b.timer <= 0) {
+        b.state = 'spit';
+        this.bossVolleyLeft = isMatriarch
+          ? 1
+          : b.archetype === 'dreadwarden'
+            ? 2 + b.phase
+            : 2 + (b.phase - 1);
+        this.bossVolleyCd = 0;
+      }
+    } else if (b.state === 'spit') {
+      b.vx = 0;
+      this.bossVolleyCd -= dt;
+      if (this.bossVolleyCd <= 0 && this.bossVolleyLeft > 0) {
+        this.bossVolleyLeft--;
+        this.bossVolleyCd = 0.17;
+        if (isMatriarch) {
+          const shots = 3 + b.phase;
           for (let i = 0; i < shots; i++) {
-            const ang = Math.atan2(p.y - b.y, p.x - bcx) + (i - (shots - 1) / 2) * 0.25;
+            const ang =
+              Math.atan2(p.y + 24 - (b.y + b.h * 0.6), pcx - bcx) +
+              (i - (shots - 1) / 2) * 0.24;
             this.bullets.push({
               x: bcx,
               y: b.y + b.h * 0.6,
@@ -5932,79 +6469,70 @@ export class GameEngine {
             });
           }
           audio.shoot('grenade');
-          b.timer = 1.9 - b.phase * 0.25;
         } else {
-          if (this.level.enemies.filter((e) => e.alive).length < 4) {
-            this.level.enemies.push(createEnemy('shambler', bcx, 620, 120, 1650, 0.3, true));
-          }
-          b.timer = 2.5;
+          // Staggered arc shells toward the locked side: a rhythm to weave
+          // through, not one simultaneous fan.
+          const shotIndex = this.bossVolleyLeft;
+          const arcVy = [-80, -165, -245, -120, -200][shotIndex % 5];
+          const speed = Math.max(265, Math.min(435, Math.abs(pcx - bcx) * 0.62));
+          this.bullets.push({
+            x: bcx,
+            y: b.y + 34,
+            prevX: bcx,
+            prevY: b.y + 34,
+            vx: this.bossLockDir * speed,
+            vy: arcVy,
+            damage: 1,
+            life: 3.1,
+            maxLife: 3.1,
+            color: '#ff9f43',
+            glow: '#ff5252',
+            size: 10,
+            hostile: true,
+            gravity: 340,
+            fromBoss: true,
+          });
+          audio.shoot('grenade');
         }
+        if (this.bossVolleyLeft <= 0) startRecovery(0.8);
+      }
+    } else if (b.state === 'summon') {
+      b.vx = 0;
+      if (b.timer <= 0) {
+        const types: EnemyType[] =
+          isMatriarch && b.phase >= 3 ? ['shambler', 'sprinter'] : ['shambler'];
+        types.forEach((type, i) => {
+          const sx = Math.max(150, Math.min(1620, bcx + (i === 0 ? -260 : 260)));
+          const add = createEnemy(type, sx, 620, 120, 1650, 0.3, true);
+          add.dir = pcx >= sx ? 1 : -1;
+          add.attackCd = Math.max(add.attackCd, 1.0);
+          add.alertT = 2.2;
+          this.level.enemies.push(add);
+          this.spawnBurst(sx + 17, 590, '#c084fc', 12, 'spark', 220);
+        });
+        audio.bossRoar();
+        startRecovery(0.9);
+      }
+    }
+
+    // --- Integration ---------------------------------------------------------
+    if (isMatriarch) {
+      b.x = Math.max(140, Math.min(1760 - b.w, b.x + b.vx * dt));
+      if (
+        b.state === 'charge' &&
+        ((this.bossLockDir < 0 && b.x <= 141) || (this.bossLockDir > 0 && b.x >= 1759 - b.w)) &&
+        b.timer > 0.12
+      ) {
+        this.shake = Math.max(this.shake, 10);
+        this.spawnDebris(bcx, b.y + b.h / 2, 8, 'metal', 300);
+        tell('STAGGERED!', '#facc15');
+        startRecovery(1.2);
+      }
+      if (b.state !== 'charge') {
+        const hoverY = b.baseY + Math.sin(this.elapsed * 2.2) * 58;
+        b.y += (hoverY - b.y) * Math.min(1, dt * 3.4);
       }
     } else {
-      // Deterministic, readable Boss rotation (Charge -> Leap Slam -> Volley)
-      if (b.state === 'stalk') {
-        b.vx = b.dir * (70 + b.phase * 22);
-        if (b.timer <= 0) {
-          const step = this.bossPatternStep % 3;
-          this.bossPatternStep = (this.bossPatternStep + 1) % 3;
-          if (step === 0) {
-            b.state = 'windup_charge';
-            b.timer = 0.62;
-            b.vx = 0;
-          } else if (step === 1) {
-            b.state = 'leap';
-            b.vy = -780;
-            b.vx = b.dir * 260;
-            b.grounded = false;
-            // Telegraphed Shockwave Slam zone on floor
-            b.telegraphX = Math.max(200, Math.min(1680, bcx + b.dir * 260));
-            b.slamWarnT = 0.95;
-          } else {
-            b.state = 'windup_spit';
-            b.timer = 0.5;
-            b.vx = 0;
-          }
-        }
-      } else if (b.state === 'windup_charge') {
-        if (b.timer <= 0) {
-          b.state = 'charge';
-          b.timer = 0.75;
-          b.vx = b.dir * (380 + b.phase * 55);
-          audio.bossRoar();
-        }
-      } else if (b.state === 'charge') {
-        if (b.timer <= 0) {
-          b.state = 'stalk';
-          b.timer = 1.1;
-          b.vx = 0;
-        }
-      } else if (b.state === 'windup_spit') {
-        if (b.timer <= 0) {
-          const n = b.archetype === 'dreadwarden' ? 2 + b.phase : 2;
-          for (let i = 0; i < n; i++) {
-            this.bullets.push({
-              x: bcx,
-              y: b.y + 34,
-              prevX: bcx,
-              prevY: b.y + 34,
-              vx: b.dir * (310 + i * 55),
-              vy: -120 - i * 65,
-              damage: 1,
-              life: 3.1,
-              maxLife: 3.1,
-              color: '#ff9f43',
-              glow: '#ff5252',
-              size: 10,
-              hostile: true,
-              gravity: 340,
-              fromBoss: true,
-            });
-          }
-          b.state = 'stalk';
-          b.timer = 1.2;
-        }
-      }
-
       if (!b.grounded || b.state === 'leap') {
         b.vy = Math.min(1040, b.vy + GRAVITY * dt);
         b.y += b.vy * dt;
@@ -6034,14 +6562,21 @@ export class GameEngine {
             }
           }
           b.grounded = true;
-          if (b.state === 'leap') {
-            b.state = 'stalk';
-            b.timer = 0.95;
-            b.vx = 0;
-          }
+          if (b.state === 'leap') startRecovery(0.95);
         }
       }
-      b.x = Math.max(120, Math.min(1760 - b.w, b.x + b.vx * dt));
+      const nextX = b.x + b.vx * dt;
+      const clampedX = Math.max(120, Math.min(1760 - b.w, nextX));
+      if (b.state === 'charge' && clampedX !== nextX && b.timer > 0.12) {
+        // Charging into the arena wall staggers the boss: longest punish.
+        this.shake = Math.max(this.shake, 12);
+        this.spawnDebris(bcx + this.bossLockDir * b.w * 0.5, b.y + b.h * 0.5, 10, 'metal', 330);
+        tell('STAGGERED!', '#facc15');
+        b.x = clampedX;
+        startRecovery(1.25);
+      } else {
+        b.x = clampedX;
+      }
     }
 
     if (this.rectsOverlap(p, b)) {
